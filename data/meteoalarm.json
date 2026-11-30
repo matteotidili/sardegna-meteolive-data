@@ -5,68 +5,68 @@
     {
       "country": "Italia",
       "status": "ok",
-      "checked_at": "2026-11-29T23:20:48.305856Z",
-      "feed_updated": "2026-11-29T23:05:39.060965Z"
+      "checked_at": "2026-11-30T04:19:38.384528Z",
+      "feed_updated": "2026-11-30T04:06:10.201334Z"
     },
     {
       "country": "Spagna",
       "status": "ok",
-      "checked_at": "2026-11-29T23:20:48.316865Z",
-      "feed_updated": "2026-11-29T23:05:30.706014Z"
+      "checked_at": "2026-11-30T04:19:38.419090Z",
+      "feed_updated": "2026-11-30T04:05:31.315863Z"
     },
     {
       "country": "Francia",
       "status": "ok",
-      "checked_at": "2026-11-29T23:20:48.103698Z",
-      "feed_updated": "2026-11-29T23:05:36.548266Z"
+      "checked_at": "2026-11-30T04:19:38.112613Z",
+      "feed_updated": "2026-11-30T04:05:18.945495Z"
     },
     {
       "country": "Slovenia",
       "status": "ok",
-      "checked_at": "2026-11-29T23:20:48.727403Z",
-      "feed_updated": "2026-11-29T23:05:25.423182Z"
+      "checked_at": "2026-11-30T04:19:39.011236Z",
+      "feed_updated": "2026-11-30T04:05:18.614751Z"
     },
     {
       "country": "Croazia",
       "status": "ok",
-      "checked_at": "2026-11-29T23:20:49.349280Z",
-      "feed_updated": "2026-11-29T23:05:12.061060Z"
+      "checked_at": "2026-11-30T04:19:39.473693Z",
+      "feed_updated": "2026-11-30T04:05:09.950798Z"
     },
     {
       "country": "Bosnia ed Erzegovina",
       "status": "ok",
-      "checked_at": "2026-11-29T23:20:49.246923Z",
-      "feed_updated": "2026-11-29T23:05:40.152887Z"
+      "checked_at": "2026-11-30T04:19:39.347631Z",
+      "feed_updated": "2026-11-30T04:06:11.573964Z"
     },
     {
       "country": "Montenegro",
       "status": "ok",
-      "checked_at": "2026-11-29T23:20:49.512462Z",
-      "feed_updated": "2026-11-29T23:05:38.781090Z"
+      "checked_at": "2026-11-30T04:19:39.798587Z",
+      "feed_updated": "2026-11-30T04:06:11.150363Z"
     },
     {
       "country": "Grecia",
       "status": "ok",
-      "checked_at": "2026-11-29T23:20:50.281675Z",
-      "feed_updated": "2026-11-29T23:05:18.889765Z"
+      "checked_at": "2026-11-30T04:19:40.531364Z",
+      "feed_updated": "2026-11-30T04:05:17.119450Z"
     },
     {
       "country": "Malta",
       "status": "ok",
-      "checked_at": "2026-11-29T23:20:49.880707Z",
-      "feed_updated": "2026-11-29T23:05:24.100252Z"
+      "checked_at": "2026-11-30T04:19:40.039988Z",
+      "feed_updated": "2026-11-30T04:05:30.751347Z"
     },
     {
       "country": "Cipro",
       "status": "ok",
-      "checked_at": "2026-11-29T23:20:50.036663Z",
-      "feed_updated": "2026-11-29T23:05:20.383282Z"
+      "checked_at": "2026-11-30T04:19:40.343295Z",
+      "feed_updated": "2026-11-30T04:05:03.658744Z"
     },
     {
       "country": "Israele",
-      "status": "ok",
-      "checked_at": "2026-11-29T23:20:51.179062Z",
-      "feed_updated": "2026-11-29T23:05:15.886270Z"
+      "status": "partial",
+      "checked_at": "2026-11-30T04:19:41.453806Z",
+      "feed_updated": "2026-11-30T04:05:15.179619Z"
     }
   ],
   "uncovered": [
@@ -13017,11 +13017,11 @@
     "geometrie metadata: HTTPError"
   ],
   "feed_url": "https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-italy",
-  "generated_at": "2026-11-29T23:20:53.136171Z",
-  "feed_updated": "2026-11-29T23:05:40.152887Z",
+  "generated_at": "2026-11-30T04:19:43.126529Z",
+  "feed_updated": "2026-11-30T04:06:11.573964Z",
   "warning_count": 94,
-  "active_count": 57,
-  "upcoming_count": 37,
+  "active_count": 59,
+  "upcoming_count": 35,
   "max_level": 4,
   "active_max_level": 4,
   "upcoming_max_level": 3,
@@ -16398,7 +16398,7 @@
     },
     {
       "id": "2.49.0.0.380.3.IT.261129111145.017",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-11-29T10:11:45Z",
       "effective": "2026-11-30T00:00:00Z",
       "onset": "2026-11-30T00:00:00Z",
@@ -16428,7 +16428,7 @@
     },
     {
       "id": "2.49.0.0.380.3.IT.261129111145.018",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-11-29T10:11:45Z",
       "effective": "2026-11-30T00:00:00Z",
       "onset": "2026-11-30T00:00:00Z",
@@ -17811,5 +17811,10 @@
       "country_code": "bosnia-herzegovina"
     }
   ],
-  "errors": []
+  "errors": [
+    "https://feeds.meteoalarm.org/api/v1/warnings/feeds-israel/74aa830d-b069-4759-9565-93c05338e371: ValueError",
+    "https://feeds.meteoalarm.org/api/v1/warnings/feeds-israel/74aa830d-b069-4759-9565-93c05338e371: ValueError",
+    "https://feeds.meteoalarm.org/api/v1/warnings/feeds-israel/74aa830d-b069-4759-9565-93c05338e371: ValueError",
+    "https://feeds.meteoalarm.org/api/v1/warnings/feeds-israel/74aa830d-b069-4759-9565-93c05338e371: ValueError"
+  ]
 }
