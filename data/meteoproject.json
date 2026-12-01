@@ -1,6 +1,6 @@
 {
   "source": "MeteoProject · Liceo Euclide",
-  "generated_at": "2026-12-01T05:04:57.095130+00:00",
+  "generated_at": "2026-12-01T11:46:05.566618+00:00",
   "stations": [
     {
       "station_id": "cagliari-euclide",
@@ -8,17 +8,17 @@
       "lat": 39.252,
       "lon": 9.111,
       "elev": 20,
-      "last": "2026-12-01T05:04:00+00:00",
+      "last": "2026-12-01T11:46:00+00:00",
       "source_url": "https://www.meteoproject.it/ftp/stazioni/cagliari/index-vuoto.php",
-      "temp": 8.4,
-      "rh": 88.0,
+      "temp": 15.1,
+      "rh": 63.0,
       "wind_kmh": 0.0,
-      "wind_dir": 292.5,
+      "wind_dir": 0.0,
       "rain_today": 0.0,
       "rain_rate": 0.0,
-      "pressure_hpa": 1021.5,
-      "tmax": 10.4,
-      "tmin": 8.3,
+      "pressure_hpa": 1022.0,
+      "tmax": null,
+      "tmin": null,
       "gust_kmh": 0.0,
       "observation_type": "stazione automatica Davis Vantage Pro 2"
     }
