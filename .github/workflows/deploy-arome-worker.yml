@@ -1,0 +1,67 @@
+name: Test and deploy AROME numeric proxy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: arome-worker
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloudflare/arome-worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test
+
+  deploy:
+    needs: test
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy free Workers endpoint
+        id: deploy
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: cloudflare/arome-worker
+          command: deploy
+      - name: Publish the workers.dev address for the frontend
+        uses: actions/github-script@v7
+        env:
+          WORKER_URL: ${{ steps.deploy.outputs.deployment-url }}
+        with:
+          script: |
+            const url = new URL(process.env.WORKER_URL || "");
+            if (url.protocol !== "https:" || !url.hostname.endsWith(".workers.dev") || url.pathname !== "/") {
+              throw new Error("Wrangler non ha restituito un URL workers.dev valido");
+            }
+            const path = "data/arome/numeric-proxy.json";
+            let sha;
+            try {
+              const { data } = await github.rest.repos.getContent({ owner: context.repo.owner, repo: context.repo.repo, path });
+              sha = data.sha;
+            } catch (error) {
+              if (error.status !== 404) throw error;
+            }
+            const content = Buffer.from(JSON.stringify({ url: url.origin, updated_at: new Date().toISOString() }, null, 2) + "\n").toString("base64");
+            await github.rest.repos.createOrUpdateFileContents({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              path,
+              message: "Pubblica endpoint proxy AROME Cloudflare",
+              content,
+              sha,
+              branch: context.ref.replace("refs/heads/", ""),
+            });
