@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'scripts/update_arome_hd.py'
+      # Palette o etichette aggiornate: rigenera i raster AROME con soglie e colori del manifest.
       - 'scripts/arome_parameters.py'
       - 'scripts/update_arome_wind_vectors.py'
       - 'scripts/arome_bundle.py'
