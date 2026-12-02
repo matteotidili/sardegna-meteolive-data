@@ -41,6 +41,7 @@ class NumericEncodingTests(unittest.TestCase):
         source = np.array([[-12.34, -12.33, np.nan, -12.37],
                            [-12.11, -12.10, -12.08, np.nan]], dtype=np.float32)
         raw = encode_tile("t2m", source)
+        self.assertEqual(raw[0], 2)
         codes = decode_tile(raw, source.shape, "t2m")
         decoded = decode_grid("t2m", codes.astype("<u2").tobytes(), source.shape)
         valid = np.isfinite(source)
@@ -62,8 +63,10 @@ class NumericEncodingTests(unittest.TestCase):
         self.assertTrue(np.isnan(decoded[0, 4]))
 
     def test_large_native_gradients_are_preserved_without_delta_overflow(self):
-        source = np.array([[0.0, 500.0, 2000.0, 4500.0]], dtype=np.float32)
-        codes = decode_tile(encode_tile("cape", source), source.shape, "cape")
+        source = np.array([[0.0, 5000.0]], dtype=np.float32)
+        raw = encode_tile("cape", source)
+        self.assertEqual(raw[0], 4)
+        codes = decode_tile(raw, source.shape, "cape")
         decoded = decode_grid("cape", codes.astype("<u2").tobytes(), source.shape)
         np.testing.assert_allclose(decoded, source, atol=0.051)
 

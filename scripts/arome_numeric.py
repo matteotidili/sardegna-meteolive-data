@@ -98,33 +98,29 @@ def encode_tile(key: str, values: np.ndarray) -> bytes:
     codes[valid] = q.astype(np.uint16)
 
     height, width = values.shape
-    filled = np.zeros(values.shape, dtype=np.int32)
     circular = key == "winddir10"
     period = int(round(360.0 / float(spec["scale"])))
-    for y in range(height):
-        row_valid = np.flatnonzero(valid[y])
-        if not len(row_valid):
-            continue
-        first = int(row_valid[0])
-        filled[y, :first + 1] = codes[y, first]
-        previous = int(codes[y, first])
-        for x in range(first + 1, width):
-            if valid[y, x]:
-                candidate = int(codes[y, x])
-                if circular:
-                    delta = (candidate - previous + period // 2) % period - period // 2
-                    previous += delta
-                else:
-                    previous = candidate
-            filled[y, x] = previous
+    x_index = np.broadcast_to(np.arange(width, dtype=np.int32), values.shape)
+    last_valid = np.maximum.accumulate(np.where(valid, x_index, -1), axis=1)
+    first_valid = np.argmax(valid, axis=1)
+    source_index = np.where(last_valid >= 0, last_valid, first_valid[:, None])
+    row_index = np.arange(height)[:, None]
+    filled = codes[row_index, source_index].astype(np.int32)
+    row_has_data = np.any(valid, axis=1)
+    filled[~row_has_data] = 0
     deltas = np.zeros(values.shape, dtype=np.int32)
     if width > 1:
-        deltas[:, 1:] = filled[:, 1:].astype(np.int32) - filled[:, :-1].astype(np.int32)
+        horizontal = np.diff(filled, axis=1)
+        if circular:
+            horizontal = (horizontal + period // 2) % period - period // 2
+        deltas[:, 1:] = horizontal
+    # Most tiles fit signed int16; only sharp real gradients need int32.
+    wide = bool(np.any(deltas < -32767) or np.any(deltas > 32767))
+    delta_dtype = "<i4" if wide else "<i2"
     mask = np.packbits(valid.reshape(-1), bitorder="little").tobytes()
     row_origins = np.ascontiguousarray(filled[:, 0], dtype="<u2").tobytes()
-    # int32 keeps sharp, legitimate spatial gradients (notably CAPE) lossless.
-    delta_bytes = np.ascontiguousarray(deltas, dtype="<i4").tobytes()
-    return mask + row_origins + delta_bytes
+    delta_bytes = np.ascontiguousarray(deltas, dtype=delta_dtype).tobytes()
+    return bytes([4 if wide else 2]) + mask + row_origins + delta_bytes
 
 
 def decode_tile(raw: bytes, shape: tuple[int, int], key: str) -> np.ndarray:
@@ -139,14 +135,17 @@ def decode_tile(raw: bytes, shape: tuple[int, int], key: str) -> np.ndarray:
         result = np.frombuffer(raw[mask_bytes:], dtype=np.uint8).copy().reshape(shape)
         result[~mask] = MISSING_U8
         return result
-    expected = mask_bytes + height * 2 + height * width * 4
+    if not raw or raw[0] not in (2, 4):
+        raise ValueError("AROME numeric: unsupported delta tile version")
+    delta_bytes_per_cell = raw[0]
+    expected = 1 + mask_bytes + height * 2 + height * width * delta_bytes_per_cell
     if len(raw) != expected:
         raise ValueError("AROME numeric: invalid byte count for delta tile")
-    mask = np.unpackbits(np.frombuffer(raw[:mask_bytes], dtype=np.uint8), bitorder="little")[:height * width].reshape(shape).astype(bool)
-    cursor = mask_bytes
+    mask = np.unpackbits(np.frombuffer(raw[1:1 + mask_bytes], dtype=np.uint8), bitorder="little")[:height * width].reshape(shape).astype(bool)
+    cursor = 1 + mask_bytes
     origins = np.frombuffer(raw[cursor:cursor + height * 2], dtype="<u2").astype(np.int32)
     cursor += height * 2
-    deltas = np.frombuffer(raw[cursor:], dtype="<i4").reshape(shape)
+    deltas = np.frombuffer(raw[cursor:], dtype="<i2" if delta_bytes_per_cell == 2 else "<i4").astype(np.int32).reshape(shape)
     codes = origins[:, None] + np.cumsum(deltas, axis=1)
     if key == "winddir10":
         codes %= int(round(360.0 / float(ENCODINGS[key]["scale"])))
@@ -205,7 +204,7 @@ class NumericRunWriter:
             for x in range(0, width, TILE_SIZE):
                 tile = values[y:min(y + TILE_SIZE, height), x:min(x + TILE_SIZE, width)]
                 raw = encode_tile(key, tile)
-                compressed = gzip.compress(raw, compresslevel=6, mtime=0)
+                compressed = gzip.compress(raw, compresslevel=1, mtime=0)
                 offset = handle.tell()
                 handle.write(compressed)
                 tiles.append({"x": x, "y": y, "width": tile.shape[1], "height": tile.shape[0],
@@ -237,7 +236,7 @@ class NumericRunWriter:
                 "url": f"{release_base.rstrip('/')}/{name}",
                 "index_url": f"{release_base.rstrip('/')}/{index_name}",
                 "encoding": ("gzip_member_range_masked_uint8" if spec["dtype"] == "u1"
-                             else "gzip_member_range_horizontal_delta_i32_with_mask"),
+                             else "gzip_member_range_adaptive_horizontal_delta_i16_i32_with_mask"),
                 "dtype": spec["dtype"], "scale": spec["scale"],
                 "offset": spec["offset"], "missing": spec["missing"],
                 **({"circular_period": 360.0} if key == "winddir10" else {}),
