@@ -14,8 +14,8 @@ on:
       - 'tests/test_arome_numeric.py'
       - '.github/workflows/update-arome-hd.yml'
   schedule:
-    # Le corse ufficiali sono di norma ogni 3 ore, con ritardi di pubblicazione.
-    - cron: '27 * * * *'
+    # Controllo orario posticipato per intercettare i run appena pubblicati da Météo-France.
+    - cron: '37 * * * *'
 permissions:
   contents: write
 concurrency:
