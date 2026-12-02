@@ -98,7 +98,9 @@ def encode_tile(key: str, values: np.ndarray) -> bytes:
     codes[valid] = q.astype(np.uint16)
 
     height, width = values.shape
-    filled = np.zeros(values.shape, dtype=np.uint16)
+    filled = np.zeros(values.shape, dtype=np.int32)
+    circular = key == "winddir10"
+    period = int(round(360.0 / float(spec["scale"])))
     for y in range(height):
         row_valid = np.flatnonzero(valid[y])
         if not len(row_valid):
@@ -108,16 +110,20 @@ def encode_tile(key: str, values: np.ndarray) -> bytes:
         previous = int(codes[y, first])
         for x in range(first + 1, width):
             if valid[y, x]:
-                previous = int(codes[y, x])
+                candidate = int(codes[y, x])
+                if circular:
+                    delta = (candidate - previous + period // 2) % period - period // 2
+                    previous += delta
+                else:
+                    previous = candidate
             filled[y, x] = previous
     deltas = np.zeros(values.shape, dtype=np.int32)
     if width > 1:
         deltas[:, 1:] = filled[:, 1:].astype(np.int32) - filled[:, :-1].astype(np.int32)
-    if np.any(deltas < -32767) or np.any(deltas > 32767):
-        raise ValueError(f"AROME numeric: {key} horizontal delta exceeds signed int16")
     mask = np.packbits(valid.reshape(-1), bitorder="little").tobytes()
     row_origins = np.ascontiguousarray(filled[:, 0], dtype="<u2").tobytes()
-    delta_bytes = np.ascontiguousarray(deltas, dtype="<i2").tobytes()
+    # int32 keeps sharp, legitimate spatial gradients (notably CAPE) lossless.
+    delta_bytes = np.ascontiguousarray(deltas, dtype="<i4").tobytes()
     return mask + row_origins + delta_bytes
 
 
@@ -133,15 +139,17 @@ def decode_tile(raw: bytes, shape: tuple[int, int], key: str) -> np.ndarray:
         result = np.frombuffer(raw[mask_bytes:], dtype=np.uint8).copy().reshape(shape)
         result[~mask] = MISSING_U8
         return result
-    expected = mask_bytes + height * 2 + height * width * 2
+    expected = mask_bytes + height * 2 + height * width * 4
     if len(raw) != expected:
         raise ValueError("AROME numeric: invalid byte count for delta tile")
     mask = np.unpackbits(np.frombuffer(raw[:mask_bytes], dtype=np.uint8), bitorder="little")[:height * width].reshape(shape).astype(bool)
     cursor = mask_bytes
     origins = np.frombuffer(raw[cursor:cursor + height * 2], dtype="<u2").astype(np.int32)
     cursor += height * 2
-    deltas = np.frombuffer(raw[cursor:], dtype="<i2").astype(np.int32).reshape(shape)
+    deltas = np.frombuffer(raw[cursor:], dtype="<i4").reshape(shape)
     codes = origins[:, None] + np.cumsum(deltas, axis=1)
+    if key == "winddir10":
+        codes %= int(round(360.0 / float(ENCODINGS[key]["scale"])))
     if np.any(codes < 0) or np.any(codes > MISSING_U16 - 1):
         raise ValueError("AROME numeric: decoded tile is outside uint16 physical range")
     result = codes.astype(np.uint16)
@@ -229,9 +237,10 @@ class NumericRunWriter:
                 "url": f"{release_base.rstrip('/')}/{name}",
                 "index_url": f"{release_base.rstrip('/')}/{index_name}",
                 "encoding": ("gzip_member_range_masked_uint8" if spec["dtype"] == "u1"
-                             else "gzip_member_range_horizontal_delta_i16_with_mask"),
+                             else "gzip_member_range_horizontal_delta_i32_with_mask"),
                 "dtype": spec["dtype"], "scale": spec["scale"],
                 "offset": spec["offset"], "missing": spec["missing"],
+                **({"circular_period": 360.0} if key == "winddir10" else {}),
                 "max_quantization_error": (0.0 if spec["dtype"] == "u1" else float(spec["scale"]) / 2),
                 "tile_size": TILE_SIZE, "grid": grid,
                 "frames": [{"lead_hours": frame["lead_hours"]} for frame in frames],

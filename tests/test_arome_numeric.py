@@ -54,6 +54,19 @@ class NumericEncodingTests(unittest.TestCase):
             sentinel = ENCODINGS[key]["missing"]
             self.assertTrue(np.all(codes == sentinel))
 
+    def test_wind_direction_uses_short_path_across_north(self):
+        source = np.array([[359.98, 0.02, 0.06, 359.95, np.nan]], dtype=np.float32)
+        codes = decode_tile(encode_tile("winddir10", source), source.shape, "winddir10")
+        decoded = decode_grid("winddir10", codes.astype("<u2").tobytes(), source.shape)
+        np.testing.assert_allclose(decoded[0, :4], source[0, :4], atol=0.0051)
+        self.assertTrue(np.isnan(decoded[0, 4]))
+
+    def test_large_native_gradients_are_preserved_without_delta_overflow(self):
+        source = np.array([[0.0, 500.0, 2000.0, 4500.0]], dtype=np.float32)
+        codes = decode_tile(encode_tile("cape", source), source.shape, "cape")
+        decoded = decode_grid("cape", codes.astype("<u2").tobytes(), source.shape)
+        np.testing.assert_allclose(decoded, source, atol=0.051)
+
     def test_each_lead_is_an_independent_range_readable_gzip_member(self):
         grid = np.arange(6, dtype=np.float32).reshape(2, 3)
         t2m_grid = -100 + grid * ENCODINGS["t2m"]["scale"]
