@@ -13,24 +13,24 @@ from eccodes import codes_grib_new_from_file, codes_release, codes_get, codes_ge
 
 PARAMETERS = {
     "t2m": {"label":"Temperatura 2 m", "unit":"°C", "group":"Temperature", "scale":"temp"},
-    "tmaxrun": {"label":"T massima 2 m nella corsa (campionamento orario)", "unit":"°C", "group":"Temperature", "scale":"temp"},
-    "tminrun": {"label":"T minima 2 m nella corsa (campionamento orario)", "unit":"°C", "group":"Temperature", "scale":"temp"},
-    "windchill": {"label":"Temperatura percepita wind chill (quando applicabile)", "unit":"°C", "group":"Temperature", "scale":"temp"},
-    "humidex": {"label":"Indice di calore Humidex (quando applicabile)", "unit":"indice", "group":"Temperature", "scale":"heat"},
-    "td2m": {"label":"Punto di rugiada 2 m (calcolato)", "unit":"°C", "group":"Temperature", "scale":"temp"},
+    "tmaxrun": {"label":"Temperatura massima a 2 m", "unit":"°C", "group":"Temperature", "scale":"temp"},
+    "tminrun": {"label":"Temperatura minima a 2 m", "unit":"°C", "group":"Temperature", "scale":"temp"},
+    "windchill": {"label":"Wind chill", "unit":"°C", "group":"Temperature", "scale":"temp"},
+    "humidex": {"label":"Humidex", "unit":"indice", "group":"Temperature", "scale":"heat"},
+    "td2m": {"label":"Punto di rugiada a 2 m", "unit":"°C", "group":"Temperature", "scale":"temp"},
     "rh2m": {"label":"Umidità relativa 2 m", "unit":"%", "group":"Atmosfera", "scale":"humidity"},
     "wind10": {"label":"Velocità vento 10 m", "unit":"km/h", "group":"Vento", "scale":"wind"},
     "winddir10": {"label":"Direzione di provenienza vento 10 m", "unit":"°", "group":"Vento", "scale":"winddir"},
-    "gust10": {"label":"Raffica 10 m (modulo delle componenti massime U/V)", "unit":"km/h", "group":"Vento", "scale":"gust"},
-    "gustmaxrun": {"label":"Raffica massima stimata dall'inizio corsa", "unit":"km/h", "group":"Vento", "scale":"gust"},
-    "cape": {"label":"CAPE diagnostica (CAPE_INS)", "unit":"J/kg", "group":"Instabilità", "scale":"cape"},
-    "pressure_sfc": {"label":"Pressione alla superficie del modello (non ridotta al mare)", "unit":"hPa", "group":"Atmosfera", "scale":"pressure_sfc"},
+    "gust10": {"label":"Raffica a 10 m", "unit":"km/h", "group":"Vento", "scale":"gust"},
+    "gustmaxrun": {"label":"Raffica massima", "unit":"km/h", "group":"Vento", "scale":"gust"},
+    "cape": {"label":"CAPE", "unit":"J/kg", "group":"Instabilità", "scale":"cape"},
+    "pressure_sfc": {"label":"Pressione al suolo", "unit":"hPa", "group":"Atmosfera", "scale":"pressure_sfc"},
     "cloud_low": {"label":"Nuvolosità bassa", "unit":"%", "group":"Nuvolosità", "scale":"cloud"},
     "cloud_mid": {"label":"Nuvolosità media", "unit":"%", "group":"Nuvolosità", "scale":"cloud"},
     "cloud_high": {"label":"Nuvolosità alta", "unit":"%", "group":"Nuvolosità", "scale":"cloud"},
-    "sim_refl": {"label":"Riflettività radar SIMULATA dal modello", "unit":"dBZ (indicativa)", "group":"Instabilità", "scale":"reflectivity"},
-    "rain_acc": {"label":"Precipitazioni totali cumulate dall'inizio corsa", "unit":"mm", "group":"Precipitazioni", "scale":"precip_total"},
-    "rain_liquid_acc": {"label":"Pioggia cumulata dall'inizio corsa", "unit":"mm", "group":"Precipitazioni", "scale":"precip_total"},
+    "sim_refl": {"label":"Riflettività simulata", "unit":"dBZ", "group":"Instabilità", "scale":"reflectivity"},
+    "rain_acc": {"label":"Precipitazione cumulata", "unit":"mm", "group":"Precipitazioni", "scale":"precip_total"},
+    "rain_liquid_acc": {"label":"Pioggia cumulata", "unit":"mm", "group":"Precipitazioni", "scale":"precip_total"},
     "rain_1h": {"label":"Pioggia nell'ora precedente", "unit":"mm", "group":"Precipitazioni", "scale":"precip"},
     "snow_1h": {"label":"Neve nell'ora precedente (acqua equivalente)", "unit":"mm eq.", "group":"Precipitazioni", "scale":"precip"},
     "graupel_1h": {"label":"Graupel nell'ora precedente (acqua equivalente)", "unit":"mm eq.", "group":"Precipitazioni", "scale":"precip"},
@@ -38,32 +38,35 @@ PARAMETERS = {
     "graupel_acc": {"label":"Graupel cumulato (equivalente in acqua)", "unit":"mm eq.", "group":"Precipitazioni", "scale":"precip"},
     "frozen_acc": {"label":"Neve + graupel cumulati (acqua equivalente)", "unit":"mm eq.", "group":"Precipitazioni", "scale":"precip"},
     "precip_phase": {"label":"Fase prevalente delle precipitazioni (diagnostica)", "unit":"categoria", "group":"Precipitazioni", "scale":"phase"},
-    "sim_ir": {"label":"Temperatura di brillanza IR simulata", "unit":"°C", "group":"Nuvolosità", "scale":"ir"}
+    "sim_ir": {"label":"Infrarosso simulato", "unit":"°C", "group":"Nuvolosità", "scale":"ir"}
 }
 
 # Le soglie sono esplicite, non autoadattive tra i frame.
 STOPS = {
- "temp":[(-25,(80,33,124)),(-10,(59,92,195)),(0,(69,176,242)),(10,(75,201,152)),(20,(246,223,65)),(30,(242,135,45)),(40,(194,34,56)),(48,(103,22,73))],
- "heat":[(24,(56,187,126)),(29,(245,211,65)),(35,(244,125,42)),(42,(224,45,51)),(55,(124,38,123))],
- "humidity":[(0,(183,105,57)),(30,(241,194,90)),(60,(101,182,181)),(80,(62,133,214)),(100,(59,59,152))],
- "wind":[(0,(88,161,208)),(15,(46,191,183)),(30,(109,197,67)),(50,(241,202,52)),(75,(251,110,46)),(110,(167,42,110))],
+ # Palette Sardegna MeteoLive: soglie fisiche fisse, condivise da tutti i frame.
+ "temp":[(-25,(48,16,90)),(-10,(36,81,184)),(0,(28,153,224)),(5,(34,201,192)),(10,(61,187,114)),(15,(162,207,66)),(20,(240,219,50)),(25,(245,172,50)),(30,(234,100,39)),(35,(221,59,59)),(40,(181,32,58)),(48,(122,30,96))],
+ "heat":[(24,(65,180,119)),(28,(213,207,57)),(32,(245,162,42)),(36,(237,106,36)),(42,(207,43,52)),(50,(140,29,85)),(55,(96,28,112))],
+ "humidity":[(0,(166,78,56)),(20,(216,142,57)),(40,(232,207,103)),(60,(145,200,152)),(80,(73,169,192)),(100,(63,108,203))],
+ "wind":[(0,(44,118,201)),(10,(41,169,214)),(20,(57,191,147)),(30,(134,198,72)),(40,(212,216,59)),(50,(241,190,49)),(65,(245,140,45)),(80,(233,86,49)),(100,(200,47,80)),(120,(133,37,105))],
  "winddir":[(0,(226,58,67)),(90,(247,206,66)),(180,(55,184,127)),(270,(68,129,232)),(360,(226,58,67))],
- "pressure_sfc":[(650,(76,33,108)),(800,(72,68,162)),(900,(66,136,214)),(960,(88,181,191)),(990,(158,209,122)),(1010,(246,229,91)),(1030,(240,137,61)),(1050,(192,54,72))],
- "gust":[(0,(88,161,208)),(20,(46,191,183)),(40,(109,197,67)),(65,(241,202,52)),(95,(251,110,46)),(150,(167,42,110))],
- "cape":[(0,(99,141,192)),(250,(62,193,156)),(750,(205,217,67)),(1500,(247,144,43)),(2500,(230,55,48)),(4000,(155,42,141))],
- "cloud":[(0,(121,137,151)),(20,(110,154,195)),(50,(77,137,198)),(75,(199,197,222)),(100,(247,247,255))],
- "reflectivity":[(0,(83,130,185)),(10,(46,191,194)),(20,(76,208,86)),(35,(239,216,52)),(45,(245,115,42)),(55,(221,53,81)),(70,(170,61,195))],
- "precip":[(0.1,(30,190,245)),(0.5,(31,130,245)),(1,(0,190,210)),(2,(0,185,100)),(5,(240,220,25)),(10,(252,148,35)),(20,(240,49,43)),(40,(178,25,166)),(80,(255,110,244))],
+ "pressure_sfc":[(650,(53,25,117)),(800,(47,67,177)),(900,(45,137,218)),(960,(63,190,191)),(990,(121,207,133)),(1010,(227,220,76)),(1030,(240,142,54)),(1050,(190,48,70))],
+ # Raffiche: maggiore separazione cromatica nel range operativo 60–140 km/h.
+ "gust":[(0,(44,118,201)),(20,(41,169,214)),(40,(57,191,147)),(60,(212,216,59)),(80,(245,140,45)),(100,(233,86,49)),(120,(200,47,80)),(140,(133,37,105))],
+ # CAPE: scala descrittiva dei valori, non una classificazione di severità.
+ "cape":[(0,(44,103,190)),(100,(39,177,218)),(250,(47,190,155)),(500,(103,199,92)),(1000,(218,215,58)),(1500,(245,153,46)),(2500,(224,62,54)),(4000,(130,34,134))],
+ "cloud":[(0,(117,131,149)),(20,(85,154,205)),(50,(60,128,196)),(75,(177,177,214)),(100,(247,247,255))],
+ "reflectivity":[(0,(69,112,185)),(10,(38,176,202)),(20,(59,199,104)),(35,(226,218,49)),(45,(240,131,42)),(55,(218,55,74)),(70,(154,45,185))],
+ "precip":[(0.1,(125,226,255)),(0.5,(45,153,238)),(1,(34,187,197)),(2,(50,183,101)),(5,(224,213,50)),(10,(242,145,43)),(20,(224,61,52)),(40,(180,42,160)),(80,(255,132,232))],
  # Solo gli accumuli totali H+1..H+51: non comprimere >80 mm in un unico colore.
  # Progressione fino a 500 mm, soglie esplicite e costanti per confrontare i frame.
  "precip_total":[
-   (0.1,(30,190,245)),(0.5,(31,130,245)),(1,(0,190,210)),
-   (2,(0,185,100)),(5,(240,220,25)),(10,(252,148,35)),
-   (20,(240,49,43)),(40,(178,25,166)),(80,(255,110,244)),
-   (120,(156,62,220)),(180,(103,45,157)),(250,(142,48,102)),
+   (0.1,(125,226,255)),(0.5,(45,153,238)),(1,(34,187,197)),
+   (2,(50,183,101)),(5,(224,213,50)),(10,(242,145,43)),
+   (20,(224,61,52)),(40,(180,42,160)),(80,(255,132,232)),
+   (120,(142,57,201)),(180,(95,46,161)),(250,(153,52,106)),
    (350,(222,187,204)),(500,(255,255,255))
  ],
- "ir":[(-85,(235,55,49)),(-65,(254,174,48)),(-45,(245,231,110)),(-30,(157,215,227)),(-10,(81,133,191)),(5,(79,86,135)),(35,(72,81,86))]
+ "ir":[(-85,(87,0,143)),(-70,(25,63,206)),(-55,(0,167,255)),(-40,(47,199,165)),(-25,(216,228,71)),(-10,(246,181,50)),(0,(235,99,45)),(10,(174,58,67)),(35,(86,91,102))]
 }
 PHASE_RGB={1:(30,170,231),2:(245,245,255),3:(235,120,42),4:(197,74,174)}
 
