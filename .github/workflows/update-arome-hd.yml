@@ -8,7 +8,10 @@ on:
       - 'scripts/arome_parameters.py'
       - 'scripts/update_arome_wind_vectors.py'
       - 'scripts/arome_bundle.py'
+      - 'scripts/arome_numeric.py'
+      - 'scripts/arome_numeric_release.py'
       - 'tests/test_arome_bundle.py'
+      - 'tests/test_arome_numeric.py'
       - '.github/workflows/update-arome-hd.yml'
   schedule:
     # Le corse ufficiali sono di norma ogni 3 ore, con ritardi di pubblicazione.
@@ -27,11 +30,15 @@ jobs:
         with:
           ref: main
       - name: Verifica sincronizzazione e pubblicazione AROME
-        run: python3 -m unittest discover -s tests -p 'test_arome_bundle.py' -v
+        run: python3 -m unittest discover -s tests -p 'test_arome_*.py' -v
       - name: Installa decodifica scientifica GRIB2
         run: python3 -m pip install --disable-pip-version-check eccodes numpy pillow
       - name: Scarica AROME HD H+51 e genera raster Mediterraneo occidentale
         run: python3 scripts/update_arome_hd.py
+      - name: Pubblica asset numerici del run corrente
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/arome_numeric_release.py publish
       - name: Genera i vettori 10 m della stessa corsa raster
         run: python3 scripts/update_arome_wind_vectors.py
       - name: Controlla metadati e immagini
@@ -60,6 +67,18 @@ jobs:
                   assert im.mode=='RGBA' and im.size[0]>=2700 and im.size[1]>=990
           params=obj.get('parameters',{})
           assert len(params)>=20, f"Only {len(params)} parameters exported"
+          fields=obj.get('numeric_fields',{})
+          assert len(fields)==28, f"Only {len(fields)} numeric fields exported"
+          for name,field in fields.items():
+              assert field['encoding'].startswith('gzip_member_range')
+              assert field['grid']['step_degrees']==0.01
+              assert field['grid']['width']==2801 and field['grid']['height']==1001
+              assert field['tile_size']==256
+              assert len(field['frames'])==51
+              assert field['max_quantization_error']<=0.05, name
+              run_tag=obj['run_time'].replace('-','').replace(':','')
+              assert field['url'].startswith('https://github.com/matteotidili/sardegna-meteolive-data/releases/download/arome-numeric-'+run_tag+'/')
+              assert field['index_url'].startswith('https://github.com/matteotidili/sardegna-meteolive-data/releases/download/arome-numeric-'+run_tag+'/')
           for product in params:
               for hour in range(1,52):
                   path=Path('data/arome/products')/product/f'h{hour:02d}.webp'
@@ -74,3 +93,9 @@ jobs:
         run: python3 scripts/arome_bundle.py validate
       - name: Pubblica atomicamente raster e vettori della stessa corsa
         run: python3 scripts/arome_bundle.py publish --mode full
+      - name: Rimuove asset numerici delle corse superate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch origin main
+          python3 scripts/arome_numeric_release.py cleanup

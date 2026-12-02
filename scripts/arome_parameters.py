@@ -13,15 +13,15 @@ from eccodes import codes_grib_new_from_file, codes_release, codes_get, codes_ge
 
 PARAMETERS = {
     "t2m": {"label":"Temperatura 2 m", "unit":"°C", "group":"Temperature", "scale":"temp"},
-    "tmaxrun": {"label":"T max 2 m dall'inizio corsa (campionamento orario)", "unit":"°C", "group":"Temperature", "scale":"temp"},
-    "tminrun": {"label":"T min 2 m dall'inizio corsa (campionamento orario)", "unit":"°C", "group":"Temperature", "scale":"temp"},
+    "tmaxrun": {"label":"T massima 2 m nella corsa (campionamento orario)", "unit":"°C", "group":"Temperature", "scale":"temp"},
+    "tminrun": {"label":"T minima 2 m nella corsa (campionamento orario)", "unit":"°C", "group":"Temperature", "scale":"temp"},
     "windchill": {"label":"Temperatura percepita wind chill (quando applicabile)", "unit":"°C", "group":"Temperature", "scale":"temp"},
     "humidex": {"label":"Indice di calore Humidex (quando applicabile)", "unit":"indice", "group":"Temperature", "scale":"heat"},
     "td2m": {"label":"Punto di rugiada 2 m (calcolato)", "unit":"°C", "group":"Temperature", "scale":"temp"},
     "rh2m": {"label":"Umidità relativa 2 m", "unit":"%", "group":"Atmosfera", "scale":"humidity"},
     "wind10": {"label":"Velocità vento 10 m", "unit":"km/h", "group":"Vento", "scale":"wind"},
     "winddir10": {"label":"Direzione di provenienza vento 10 m", "unit":"°", "group":"Vento", "scale":"winddir"},
-    "gust10": {"label":"Raffiche 10 m, stima da componenti massime", "unit":"km/h", "group":"Vento", "scale":"gust"},
+    "gust10": {"label":"Raffica 10 m (modulo delle componenti massime U/V)", "unit":"km/h", "group":"Vento", "scale":"gust"},
     "gustmaxrun": {"label":"Raffica massima stimata dall'inizio corsa", "unit":"km/h", "group":"Vento", "scale":"gust"},
     "cape": {"label":"CAPE diagnostica (CAPE_INS)", "unit":"J/kg", "group":"Instabilità", "scale":"cape"},
     "pressure_sfc": {"label":"Pressione alla superficie del modello (non ridotta al mare)", "unit":"hPa", "group":"Atmosfera", "scale":"pressure_sfc"},
@@ -161,6 +161,8 @@ class Renderer:
         rh=np.clip(sp1["2r"],1,100)
         u,v=sp1["10u"],sp1["10v"]
         wind=np.hypot(u,v)*3.6
+        # SP1 packages currently publish the two official maximum-gust
+        # components; the documented FF_RAF is their vector modulus.
         gust=np.hypot(sp1["max_10efg"],sp1["max_10nfg"])*3.6
         self.running_max=np.fmax(self.running_max,temp) if self.running_max is not None else temp.copy()
         self.running_min=np.fmin(self.running_min,temp) if self.running_min is not None else temp.copy()
@@ -209,6 +211,7 @@ class Renderer:
         for name,array in products.items():
             self.write(name,array,lead)
         print(f"Products H+{lead:02d}: {len(products)} WebP; total output {self.bytes/1048576:.1f} MB",flush=True)
+        return products
 
     def manifest(self):
         # La stessa scala dei raster è pubblicata nel JSON per una legenda fedele.

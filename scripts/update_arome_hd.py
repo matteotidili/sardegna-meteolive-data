@@ -13,6 +13,7 @@ import io
 import json
 import math
 import os
+import shutil
 import tempfile
 import time
 import urllib.error
@@ -23,6 +24,7 @@ import numpy as np
 from PIL import Image
 from eccodes import codes_get, codes_get_values, codes_grib_new_from_file, codes_release
 from arome_parameters import Renderer, unpack, STOPS, PARAMETERS
+from arome_numeric import ENCODINGS as NUMERIC_ENCODINGS, NumericRunWriter
 
 BASE = "https://meteofrance-pnt.s3.rbx.io.cloud.ovh.net"
 OUT = Path("data/arome")
@@ -42,6 +44,7 @@ PALETTE = [
     (10.0,(252,148,35)), (20.0,(240,49,43)), (40.0,(178,25,166)),
     (80.0,(255,110,244))
 ]
+NUMERIC_RELEASE_BASE = "https://github.com/matteotidili/sardegna-meteolive-data/releases/download/arome-numeric-{run}"
 
 def iso(date):
     return date.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -196,6 +199,7 @@ def run():
                 and existing.get("parameters",{}).get("rain_acc",{}).get("stops")==[
                     [value,list(color)] for value,color in STOPS["precip_total"]
                 ]
+                and len(existing.get("numeric_fields",{}))==len(NUMERIC_ENCODINGS)
                 and (OUT/"products"/"t2m"/"h51.webp").is_file()
                 and (OUT/"products"/"sim_ir"/"h51.webp").is_file()):
                 print("Ciclo invariato: nessuna modifica",flush=True)
@@ -210,6 +214,19 @@ def run():
     previous_components=None
     frames=[]
     OUT.mkdir(parents=True,exist_ok=True)
+    numeric_dir=Path(os.environ.get("RUNNER_TEMP",tempfile.gettempdir()))/"arome-numeric"
+    shutil.rmtree(numeric_dir,ignore_errors=True)
+    numeric_grid={
+        "west":round(GRID_LON_0+window[2]*GRID_RES,5),
+        "east":round(GRID_LON_0+(window[3]-1)*GRID_RES,5),
+        "north":round(GRID_LAT_0-window[0]*GRID_RES,5),
+        "south":round(GRID_LAT_0-(window[1]-1)*GRID_RES,5),
+        "step_degrees":GRID_RES,"width":cols,"height":rows,
+        "origin":"northwest","order":"row-major",
+        "resolution_degrees":GRID_RES,
+        "sampling":"nearest native grid cell; no spatial interpolation",
+    }
+    numeric=NumericRunWriter(numeric_dir,iso(cycle))
     renderer=Renderer(OUT)
     for lead in LEADS:
         blob=get_bytes(url_for(cycle,lead))
@@ -217,7 +234,9 @@ def run():
         sp2=unpack(blob,"SP2",lead,window)
         sp1=unpack(get_bytes(url_for(cycle,lead,"SP1")),"SP1",lead,window)
         sp3=unpack(get_bytes(url_for(cycle,lead,"SP3")),"SP3",lead,window)
-        renderer.frame(lead,sp1,sp2,sp3,previous_components)
+        products=renderer.frame(lead,sp1,sp2,sp3,previous_components)
+        for key,array in products.items():
+            numeric.add(key,array,lead)
         previous_components=sp2
         difference=accumulated-previous
         good=np.isfinite(accumulated)&np.isfinite(previous)
@@ -225,6 +244,7 @@ def run():
         if negatives>int(difference.size*.01):
             raise RuntimeError(f"Accumulazioni non monotone al lead {lead}: {negatives} celle")
         hourly=np.where(good,np.maximum(difference,0),np.nan)
+        numeric.add("precip_1h",hourly,lead)
         filename=f"precip_h{lead:02d}.png"
         Image.fromarray(rgba_from_mm(hourly),"RGBA").save(OUT/filename,optimize=True)
         maximum=float(np.nanmax(hourly))
@@ -237,6 +257,7 @@ def run():
         })
         previous=accumulated
         print("Frame",lead,filename,"max",round(maximum,1),"size",(OUT/filename).stat().st_size,flush=True)
+    numeric_fields=numeric.finish(NUMERIC_RELEASE_BASE.format(run=numeric.run_id),numeric_grid)
     meta={
         "model":"AROME-France HD",
         "domain":"EURW1S100-WesternMediterranean-H51",
@@ -246,6 +267,8 @@ def run():
         "hourly_precip_stops":[[value,list(color)] for value,color in PALETTE if value>0],
         "product_path_template":"data/arome/products/{parameter}/h{lead:02d}.webp",
         "product_count":len(renderer.manifest()),
+        "numeric_fields":numeric_fields,
+        "numeric_fields_license_note":"Campi numerici derivati dai GRIB2 originali Météo-France. I frame vengono distribuiti come membri gzip indipendenti in asset pubblici GitHub Release; il manifest espone byte range, codifica, unità e quantizzazione.",
         "forecast_horizon_hours":LEADS[-1],
         "domain_note":"Copertura effettiva AROME variabile entro la griglia EURW1S100; sud del Mediterraneo non coperto sotto 37,5°N. Celle mancanti trasparenti.",
         "producer":"Météo-France",
