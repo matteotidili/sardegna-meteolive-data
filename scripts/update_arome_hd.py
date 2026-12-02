@@ -5,6 +5,7 @@ Fonte ufficiale Météo-France: pacchetti aperti GRIB2, SP2.
 I tre campi tirf, tsnowp e tgrp sono accumuli dall'inizio del run (0..lead).
 L'accumulo orario è quindi: (tirf+tsnowp+tgrp)[h] - (...)[h-1],
 NON il valore diretto della singola scadenza. Unità kg m-2 = mm equivalenti.
+Palette fisse e raster cromatici definiti centralmente in scripts/arome_parameters.py.
 """
 from __future__ import annotations
 
