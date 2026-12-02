@@ -82,8 +82,6 @@ def encode_tile(key: str, values: np.ndarray) -> bytes:
     if values.ndim != 2 or not values.size:
         raise ValueError(f"AROME numeric: invalid tile for {key}")
     valid = np.isfinite(values)
-    if not valid.any():
-        raise ValueError(f"AROME numeric: empty tile for {key}")
     dtype = str(spec["dtype"])
     if dtype == "u1":
         codes = np.full(values.shape, int(spec["missing"]), dtype=np.uint8)

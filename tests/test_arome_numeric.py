@@ -47,6 +47,13 @@ class NumericEncodingTests(unittest.TestCase):
         self.assertLessEqual(float(np.nanmax(np.abs(decoded[valid] - source[valid]))), 0.0051)
         self.assertTrue(np.isnan(decoded[0, 2]))
 
+    def test_outside_model_coverage_tile_is_valid_all_missing_data(self):
+        for key in ("t2m", "precip_phase"):
+            raw = encode_tile(key, np.full((3, 5), np.nan, dtype=np.float32))
+            codes = decode_tile(raw, (3, 5), key)
+            sentinel = ENCODINGS[key]["missing"]
+            self.assertTrue(np.all(codes == sentinel))
+
     def test_each_lead_is_an_independent_range_readable_gzip_member(self):
         grid = np.arange(6, dtype=np.float32).reshape(2, 3)
         t2m_grid = -100 + grid * ENCODINGS["t2m"]["scale"]
