@@ -2,19 +2,24 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker, { pathParts, rangeAllowed } from "../src/index.js";
 
-const tag = "arome-numeric-20261202T060000Z";
-const pack = "arome-t2m-20261202T060000Z.pack";
+const tag = "arome-numeric-20261202T06Z";
+const pack = "arome-t2m-20261202T06Z.pack";
 
 test("accepts only matching release assets and known parameters", () => {
   assert.deepEqual(pathParts(new URL(`https://worker.test/numeric/${tag}/${pack}`)), { tag, filename: pack });
-  assert.equal(pathParts(new URL(`https://worker.test/numeric/${tag}/arome-unknown-20261202T060000Z.pack`)), null);
+  assert.equal(pathParts(new URL(`https://worker.test/numeric/${tag}/arome-unknown-20261202T06Z.pack`)), null);
   assert.equal(pathParts(new URL(`https://worker.test/numeric/${tag}/arome-t2m-20261202T00Z.pack`)), null);
 });
 
-test("accepts versioned immutable release tags", () => {
-  const revision = "arome-numeric-20261203T090000Z-r2";
-  const asset = "arome-t2m-20261203T090000Z.pack";
-  assert.deepEqual(pathParts(new URL(`https://worker.test/numeric/${revision}/${asset}`)), { tag: revision, filename: asset });
+test("accepts immutable progressive shard releases and rejects cross-shard asset names", () => {
+  const run = "20261203T120000Z";
+  const tag = `arome-numeric-${run}-h04-06`;
+  const pack = `arome-t2m-${run}-h04-06.pack`;
+  assert.deepEqual(pathParts(new URL(`https://worker.test/numeric/${tag}/${pack}`)), { tag, filename: pack });
+  assert.deepEqual(pathParts(new URL(`https://worker.test/numeric/arome-numeric-${run}-r2/arome-t2m-${run}.pack`)), {
+    tag: `arome-numeric-${run}-r2`, filename: `arome-t2m-${run}.pack`,
+  });
+  assert.equal(pathParts(new URL(`https://worker.test/numeric/${tag}/arome-t2m-${run}-h01-03.pack`)), null);
 });
 
 test("allows bounded single byte ranges only", () => {

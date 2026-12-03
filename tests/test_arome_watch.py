@@ -1,7 +1,7 @@
 import datetime as dt
 import unittest
 
-from scripts.check_arome_cycle import candidates, cycle_ready, iso, run_once, dispatch
+from scripts.check_arome_cycle import available_leads, candidates, cycle_ready, iso, run_once, dispatch
 from scripts.arome_numeric_release import releases_to_delete, release_tag
 
 
@@ -16,7 +16,7 @@ class AromeWatchTests(unittest.TestCase):
             "2026-12-03T12:00:00Z", "2026-12-03T09:00:00Z", "2026-12-03T06:00:00Z",
         ])
 
-    def test_cycle_requires_same_complete_probe_set_as_collector(self):
+    def test_cycle_starts_when_h1_exists_for_all_required_packs(self):
         seen = []
         def all_ready(url, check_size):
             seen.append((url, check_size))
@@ -24,9 +24,21 @@ class AromeWatchTests(unittest.TestCase):
         candidate = dt.datetime(2026, 12, 3, 6, 0, tzinfo=UTC)
         ready, modified = cycle_ready(candidate, all_ready)
         self.assertTrue(ready)
-        self.assertEqual(len(seen), 9)
-        self.assertEqual(sum(check_size for _, check_size in seen), 3)
-        self.assertEqual(len(modified), 9)
+        self.assertEqual(len(seen), 3)
+        self.assertEqual(sum(check_size for _, check_size in seen), 1)
+        self.assertEqual(len(modified), 3)
+
+    def test_lead_scan_stops_at_a_gap_in_any_package(self):
+        seen = []
+        def probe(url, check_size):
+            seen.append(url)
+            lead = int(url.split("__")[-2][:2])
+            pack = url.split("/")[-2]
+            return (lead != 3 or pack == "SP2"), None
+        candidate = dt.datetime(2026, 12, 3, 6, 0, tzinfo=UTC)
+        leads, _ = available_leads(candidate, probe)
+        self.assertEqual(leads, [1, 2])
+        self.assertEqual(len(seen), 7)  # all packs for H+1/H+2, then stop at SP1 H+3
 
     def test_incomplete_pack_stops_checks_and_does_not_dispatch(self):
         seen = []
@@ -44,9 +56,20 @@ class AromeWatchTests(unittest.TestCase):
         dispatched = []
         def probe(url, check_size):
             return "/2026-12-03T06:00:00Z/" in url, "Thu, 03 Dec 2026 12:00:00 GMT"
-        found = run_once(now, published, probe, False, False, dispatched.append)
+        found = run_once(now, published, probe, False, False, lambda candidate, _through: dispatched.append(candidate))
         self.assertEqual(found, dt.datetime(2026, 12, 3, 6, 0, tzinfo=UTC))
         self.assertEqual(dispatched, [found])
+
+    def test_partial_run_dispatches_again_only_when_a_new_contiguous_lead_exists(self):
+        now = dt.datetime(2026, 12, 3, 13, 7, tzinfo=UTC)
+        published = dt.datetime(2026, 12, 3, 9, 0, tzinfo=UTC)
+        dispatched = []
+        def probe(url, check_size):
+            return "__03H__" in url, None
+        found = run_once(now, published, probe, False, False, lambda candidate, _through: dispatched.append(candidate),
+                         published_leads=[1, 2], published_complete=False)
+        self.assertEqual(found, published)
+        self.assertEqual(dispatched, [published])
 
     def test_active_or_recent_failed_workflow_never_dispatches_again(self):
         now = dt.datetime(2026, 12, 3, 13, 7, tzinfo=UTC)
@@ -69,10 +92,10 @@ class AromeWatchTests(unittest.TestCase):
             requests.append((request, timeout))
             return Response()
         with patch("scripts.check_arome_cycle.urllib.request.urlopen", fake_urlopen):
-            dispatch("test-token", candidate)
+            dispatch("test-token", candidate, 3)
         request, timeout = requests[0]
         self.assertEqual(json.loads(request.data), {
-            "ref": "main", "inputs": {"run_time": "2026-12-03T12:00:00Z"}
+            "ref": "main", "inputs": {"run_time": "2026-12-03T12:00:00Z", "available_through": "3"}
         })
 
     def test_numeric_revision_gets_a_new_immutable_release_tag(self):
@@ -86,7 +109,20 @@ class AromeWatchTests(unittest.TestCase):
             "arome-numeric-20261203T090000Z",
             "arome-numeric-20261203T090000Z-r2",
         ]
-        self.assertEqual(releases_to_delete(tags, "arome-numeric-20261203T090000Z-r2"), [tags[0], tags[2]])
+        self.assertEqual(releases_to_delete(tags, "arome-numeric-20261203T090000Z-r2"), [tags[0]])
+
+    def test_shard_tag_and_cleanup_keep_every_chunk_for_current_and_previous_run(self):
+        from scripts.arome_numeric_release import shard_directory, shard_release_tag
+        from pathlib import Path
+        import tempfile
+        current_a = shard_release_tag("2026-12-03T09:00:00Z", [1, 2, 3])
+        current_b = shard_release_tag("2026-12-03T09:00:00Z", [4, 5, 6])
+        prior = shard_release_tag("2026-12-03T06:00:00Z", [1, 2, 3])
+        old = shard_release_tag("2026-12-03T03:00:00Z", [1, 2, 3])
+        self.assertEqual(current_a, "arome-numeric-20261203T090000Z-h01-03")
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(shard_directory(current_a, Path(tmp)), Path(tmp) / "arome-numeric-20261203T090000Z-h01-03")
+        self.assertEqual(releases_to_delete([current_a, prior, current_b, old], current_b), [old])
 
     def test_release_cleanup_keeps_old_revision_as_fallback_when_new_missing(self):
         tags = [

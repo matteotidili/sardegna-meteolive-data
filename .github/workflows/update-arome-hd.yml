@@ -1,9 +1,13 @@
-name: Aggiorna AROME HD Mediterraneo occidentale H+51
+name: Aggiorna progressivamente AROME HD Mediterraneo occidentale
 on:
   workflow_dispatch:
     inputs:
       run_time:
         description: "Corsa AROME UTC individuata dal controllo, formato YYYY-MM-DDTHH:00:00Z"
+        required: false
+        type: string
+      available_through:
+        description: "Ultima scadenza verificata dal watcher (H+01..H+51)"
         required: false
         type: string
   push:
@@ -31,13 +35,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+      - name: Ripristina lo stato incrementale della corsa
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/arome-state
+          key: arome-state-v2-${{ github.event.inputs.run_time || 'auto' }}-${{ github.run_id }}
+          restore-keys: |
+            arome-state-v2-${{ github.event.inputs.run_time || 'auto' }}-
       - name: Installa decodifica scientifica GRIB2
         run: python3 -m pip install --disable-pip-version-check eccodes numpy pillow
-      - name: Verifica sincronizzazione e pubblicazione AROME
+      - name: Verifica sincronizzazione e pubblicazione progressiva AROME
         run: python3 -m unittest discover -s tests -p 'test_arome_*.py' -v
-      - name: Scarica AROME HD H+51 e genera raster Mediterraneo occidentale
+      - name: Scarica le nuove scadenze coerenti e genera i raster
         env:
           AROME_RUN_TIME: ${{ github.event.inputs.run_time || '' }}
+          AROME_AVAILABLE_THROUGH: ${{ github.event.inputs.available_through || '' }}
         run: python3 scripts/update_arome_hd.py
       - name: Pubblica asset numerici del run corrente
         env:
@@ -45,7 +57,7 @@ jobs:
         run: python3 scripts/arome_numeric_release.py publish
       - name: Genera i vettori 10 m della stessa corsa raster
         run: python3 scripts/update_arome_wind_vectors.py
-      - name: Controlla metadati e immagini
+      - name: Controlla metadati e immagini pubblicate
         run: |
           python3 - <<'PY'
           import json
@@ -54,8 +66,13 @@ jobs:
           p=Path('data/arome/forecast.json')
           obj=json.loads(p.read_text(encoding='utf-8'))
           assert obj['model']=='AROME-France HD'
-          assert len(obj['frames'])==51
+          leads=[int(frame['lead_hours']) for frame in obj['frames']]
+          assert leads and leads==list(range(1,max(leads)+1))
+          assert max(leads)<=51
           assert obj['forecast_horizon_hours']==51
+          assert obj['available_horizon_hours']==max(leads)
+          assert obj['available_leads']==leads
+          assert obj['publication_status']==('complete' if len(leads)==51 else 'partial')
           assert obj['domain']=='EURW1S100-WesternMediterranean-H51'
           assert obj['bounds'][0][0]<=37.5
           assert obj['bounds'][0][1]<-11.9
@@ -78,22 +95,24 @@ jobs:
               assert field['grid']['step_degrees']==0.01
               assert field['grid']['width']==2801 and field['grid']['height']==1001
               assert field['tile_size']==256
-              assert len(field['frames'])==51
+              assert [int(frame['lead_hours']) for frame in field['frames']]==leads
               assert field['max_quantization_error']<=0.05, name
-              run_tag=obj['run_time'].replace('-','').replace(':','')+'-r'+str(obj['numeric_revision'])
-              assert field['url'].startswith('https://github.com/matteotidili/sardegna-meteolive-data/releases/download/arome-numeric-'+run_tag+'/')
-              assert field['index_url'].startswith('https://github.com/matteotidili/sardegna-meteolive-data/releases/download/arome-numeric-'+run_tag+'/')
+              assert field['shards']
+              assert [int(frame['lead_hours']) for shard in field['shards'] for frame in shard['frames']]==leads
+              for shard in field['shards']:
+                  assert shard['url'].startswith('https://github.com/matteotidili/sardegna-meteolive-data/releases/download/arome-numeric-')
+                  assert shard['index_url'].startswith('https://github.com/matteotidili/sardegna-meteolive-data/releases/download/arome-numeric-')
           for product in params:
-              for hour in range(1,52):
-                  path=Path('data/arome/products')/product/f'h{hour:02d}.webp'
+              for hour in leads:
+                  path=Path(obj['product_path_template'].replace('{parameter}',product).replace('{lead:02d}',f'{hour:02d}'))
                   assert path.is_file(), str(path)
                   with Image.open(path) as image:
                       assert image.format=='WEBP'
                       assert image.size==(2801,1001)
-          print('AROME HD Mediterraneo H+51 valido:',obj['run_time'],len(obj['frames']),
-                'raster precip +',len(params),'products:',len(params)*51,'WEBP')
+          print('AROME HD Mediterraneo valido:',obj['run_time'],len(leads),'scadenze,',
+                'raster precip +',len(params),'products:',len(params)*len(leads),'WEBP')
           PY
-      - name: Verifica corsa, validità e binari dei 51 campi U/V
+      - name: Verifica corsa, validità e binari dei campi U/V disponibili
         run: python3 scripts/arome_bundle.py validate
       - name: Pubblica atomicamente raster e vettori della stessa corsa
         run: python3 scripts/arome_bundle.py publish --mode full
@@ -103,3 +122,9 @@ jobs:
         run: |
           git fetch origin main
           python3 scripts/arome_numeric_release.py cleanup
+      - name: Salva lo stato incrementale della corsa
+        if: success() && github.event_name == 'workflow_dispatch' && github.event.inputs.run_time != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/arome-state
+          key: arome-state-v2-${{ github.event.inputs.run_time }}-${{ github.run_id }}

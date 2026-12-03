@@ -73,20 +73,34 @@ def run():
     data=json.loads(FORECAST.read_text("utf-8"))
     cycle=str(data["run_time"])
     leads=[int(item["lead_hours"]) for item in data["frames"]]
-    if leads!=list(range(1,52)):raise RuntimeError("Previsione AROME H+51 incompleta")
+    if not leads or leads!=list(range(1,max(leads)+1)):raise RuntimeError("Scadenze AROME non contigue")
     stamp=cycle.replace("Z","+00:00")
     run=dt.datetime.fromisoformat(stamp)
     expected=cycle
+    old={}
     if MANIFEST.exists():
         try:
-            if validate_bundle()==expected:
-                print("Vettori U/V già pubblicati e validi per questa corsa",expected,flush=True)
-                return
+            old=json.loads(MANIFEST.read_text("utf-8"))
+            if old.get("run_time")==expected:
+                processed={int(item["lead_hours"]) for item in old.get("frames",[])}
+                missing=[lead for lead in leads if lead not in processed]
+                if missing:
+                    leads=missing
+                else:
+                    try:
+                        validate_bundle()
+                    except (OSError,ValueError,KeyError,TypeError):
+                        leads=list(range(1,max(leads)+1))
+                    else:
+                        print("Vettori U/V già aggiornati per tutte le scadenze pubblicate",expected,flush=True)
+                        return
         except (OSError,ValueError,KeyError,TypeError) as exc:
             # Riparare anche file mancanti/corrotti della stessa corsa, senza
             # considerarli completi soltanto perché il percorso esiste.
             print("Vettori U/V da rigenerare:",type(exc).__name__,flush=True)
-    TARGET.mkdir(parents=True,exist_ok=True)
+    run_id=expected.replace("-","").replace(":","").replace("Z","Z")
+    target=ROOT/"runs"/run_id/"wind_vectors"
+    target.mkdir(parents=True,exist_ok=True)
     frames=[]
     total=0
     for lead in leads:
@@ -94,12 +108,13 @@ def run():
              f"arome__001__SP1__{lead:02d}H__{cycle}.grib2")
         uv=decode(download(url),lead)
         blob,coverage=encode(uv["10u"],uv["10v"])
-        file=TARGET/f"h{lead:02d}.bin"
+        file=target/f"h{lead:02d}.bin"
         file.write_bytes(blob)
         total+=len(blob)
-        frames.append({"lead_hours":lead,"file":f"data/arome/wind_vectors/h{lead:02d}.bin",
+        frames.append({"lead_hours":lead,"file":f"data/arome/runs/{run_id}/wind_vectors/h{lead:02d}.bin",
            "valid_time":(run+dt.timedelta(hours=lead)).strftime("%Y-%m-%dT%H:%M:%SZ")})
         print(f"Wind H+{lead:02d}: {len(blob)} byte, coverage {coverage:.1%}",flush=True)
+    merged=sorted([*([f for f in old.get("frames",[]) if int(f["lead_hours"]) not in {x["lead_hours"] for x in frames}] if old.get("run_time")==expected else []),*frames],key=lambda item:int(item["lead_hours"]))
     metadata={
         "model":"AROME-France HD",
         "producer":"Météo-France",
@@ -111,7 +126,10 @@ def run():
                 "components":["eastward_10m_wind","northward_10m_wind"],
                 "encoding":"interleaved_signed_int16_little_endian",
                 "scale":"0.01 m/s per unit","missing":MISSING},
-        "frames":frames,
+        "expected_horizon_hours":51,
+        "available_horizon_hours":max(int(frame["lead_hours"]) for frame in merged),
+        "publication_status":"complete" if [int(frame["lead_hours"]) for frame in merged]==list(range(1,52)) else "partial",
+        "frames":merged,
         "note":"Campi del vento a 10 m previsti dal modello, campionati a 0,1° dai GRIB nativi 0,01°. Linee di flusso rappresentative, non traiettorie osservate."
     }
     MANIFEST.write_text(json.dumps(metadata,ensure_ascii=False,separators=(",",":"))+"\n","utf-8")

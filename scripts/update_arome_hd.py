@@ -37,7 +37,7 @@ SOURCE = "https://www.data.gouv.fr/datasets/paquets-arome-resolution-0-01deg"
 BOUNDING = {"west":-12.0, "east":16.0, "south":37.5, "north":47.5}
 # Dataset originale EURW1S100; si verifichino sempre i valori effettivi del GRIB.
 GRID_LON_0, GRID_LAT_0, GRID_RES = -12.0, 55.4, 0.01
-LEADS = list(range(1, 52))  # 51 scadenze orarie, massimo ufficiale H+51
+MAX_LEAD = 51  # massimo ufficiale; la corsa pubblicata può essere parziale
 FIELDS = ("tirf", "tsnowp", "tgrp")
 PALETTE = [
     (0.00,(0,0,0)), (0.10,(125,226,255)), (0.50,(45,153,238)),
@@ -68,22 +68,19 @@ def head_ok(url, check_size=False):
         print("Non pronto:",type(exc).__name__,url.rsplit("/",1)[-1],flush=True)
         return False
 
+def available_leads(candidate, start=1, maximum=MAX_LEAD):
+    """Scan each lead independently and stop at the first missing dependency."""
+    ready=[]
+    for lead in range(start,min(MAX_LEAD,maximum)+1):
+        for pack in ("SP1","SP2","SP3"):
+            if not head_ok(url_for(candidate,lead,pack),pack=="SP2"):
+                print("Scadenza non pronta:",iso(candidate),pack,f"H+{lead:02d}",flush=True)
+                return ready
+        ready.append(lead)
+    return ready
+
 def cycle_ready(candidate):
-    # SP2 da solo non basta: il renderer usa SP1, SP2 e SP3 per
-    # TUTTI i 21 prodotti. Il 01/11 SP2 H+51 era online mentre
-    # SP1 H+31 mancava (404), interrompendo 30 frame già elaborati.
-    # Testare anche H+31 perché alcuni pacchetti SP1 hanno buchi
-    # intermedi di pubblicazione.
-    probes=[
-        ("SP2",1,True),("SP2",31,True),("SP2",51,True),
-        ("SP1",1,False),("SP1",31,False),("SP1",51,False),
-        ("SP3",1,False),("SP3",31,False),("SP3",51,False),
-    ]
-    for pack,lead,check_size in probes:
-        if not head_ok(url_for(candidate,lead,pack),check_size):
-            print("Corsa incompleta:",iso(candidate),pack,f"H+{lead}",flush=True)
-            return False
-    return True
+    return all(head_ok(url_for(candidate,1,pack),pack=="SP2") for pack in ("SP1","SP2","SP3"))
 
 def latest_cycle():
     now=dt.datetime.now(dt.timezone.utc)
@@ -194,16 +191,18 @@ def parse_cycle(value):
 
 def run():
     requested=os.environ.get("AROME_RUN_TIME","").strip()
+    existing={}
     if requested:
         cycle=parse_cycle(requested)
         if META.exists():
             published=json.loads(META.read_text(encoding="utf-8"))
             current=dt.datetime.fromisoformat(str(published["run_time"]).replace("Z","+00:00")).astimezone(dt.timezone.utc)
-            if cycle<=current:
-                print("Corsa richiesta già pubblicata o superata; nessuna sovrascrittura:",iso(cycle),flush=True)
+            if cycle<current:
+                print("Corsa richiesta superata; nessuna sovrascrittura:",iso(cycle),flush=True)
                 return
+            if cycle==current: existing=published
         if not cycle_ready(cycle):
-            raise RuntimeError(f"La corsa AROME richiesta {iso(cycle)} non è completa in SP1/SP2/SP3")
+            raise RuntimeError(f"La corsa AROME richiesta {iso(cycle)} non ha H+1 completo in SP1/SP2/SP3")
     else:
         cycle=latest_cycle()
     if cycle is None:
@@ -211,11 +210,11 @@ def run():
         # Keep the existing forecast intact; fail visibly so the next scheduled check retries.
         raise RuntimeError("Nessun run AROME completo disponibile in SP1/SP2/SP3; catalogo precedente mantenuto")
     print("Run disponibile:",iso(cycle),flush=True)
-    if META.exists():
+    if not existing and META.exists():
         try:
             existing=json.loads(META.read_text(encoding="utf-8"))
             if (existing.get("run_time")==iso(cycle)
-                and len(existing.get("frames",[]))==len(LEADS)
+                and len(existing.get("frames",[]))>=MAX_LEAD
                 and existing.get("domain")=="EURW1S100-WesternMediterranean-H51"
                 and len(existing.get("parameters",{}))==len(PARAMETERS)
                 # Se cambia la palette degli accumuli, rigenerare il ciclo H+51
@@ -230,21 +229,59 @@ def run():
                 ]
                 and existing.get("numeric_revision")==NUMERIC_DATA_REVISION
                 and len(existing.get("numeric_fields",{}))==len(NUMERIC_ENCODINGS)
-                and (OUT/"products"/"t2m"/"h51.webp").is_file()
-                and (OUT/"products"/"sim_ir"/"h51.webp").is_file()):
+                and existing.get("publication_status","complete")=="complete"):
                 print("Ciclo invariato: nessuna modifica",flush=True)
                 return
         except (ValueError,OSError):pass
+    existing_leads=[int(frame["lead_hours"]) for frame in existing.get("frames",[])] if existing.get("run_time")==iso(cycle) else []
+    next_lead=max(existing_leads,default=0)+1
+    requested_through=os.environ.get("AROME_AVAILABLE_THROUGH","").strip()
+    maximum=int(requested_through) if requested_through else MAX_LEAD
+    if maximum<1 or maximum>MAX_LEAD:
+        raise ValueError("AROME_AVAILABLE_THROUGH deve essere compreso tra 1 e 51")
+    available=available_leads(cycle,start=next_lead,maximum=maximum)
+    leads=[lead for lead in available if lead>=next_lead][:3]
+    if not leads:
+        print("Nessuna nuova scadenza coerente da elaborare",iso(cycle),flush=True)
+        return
+    print("Elaborazione incrementale:",iso(cycle),"scadenze",leads,flush=True)
     window,bounds=crop_geometry()
     rows,cols=window[1]-window[0],window[3]-window[2]
     print("Raster:",cols,"x",rows,"bounds",bounds,flush=True)
-    # Ogni scadenza contiene precipitazioni cumulate da H0.
-    # L'analisi H0 di SP2 non ha precipitazioni: cumulato H0=0.
-    previous=np.zeros((rows,cols),dtype=np.float32)
+    run_id=iso(cycle).replace("-","").replace(":","").replace("Z","Z")
+    state_dir=Path(os.environ.get("RUNNER_TEMP",tempfile.gettempdir()))/"arome-state"
+    state_dir.mkdir(parents=True,exist_ok=True)
+    state_path=state_dir/f"{run_id}.npz"
+    renderer=Renderer(OUT,run_id)
     previous_components=None
+    if existing_leads:
+        restored=False
+        if state_path.is_file():
+            try:
+                with np.load(state_path,allow_pickle=False) as state:
+                    if int(state["last_lead"])==max(existing_leads):
+                        renderer.running_max=state["running_max"].copy()
+                        renderer.running_min=state["running_min"].copy()
+                        renderer.running_gust=state["running_gust"].copy()
+                        previous_components={name:state[name].copy() for name in ("tirf","tsnowp","tgrp")}
+                        restored=True
+            except (OSError,ValueError,KeyError):
+                restored=False
+        if not restored:
+            print("Checkpoint AROME assente: ricostruisco solo lo stato cumulativo precedente",flush=True)
+            for old_lead in existing_leads:
+                old_sp2=unpack(get_bytes(url_for(cycle,old_lead)),"SP2",old_lead,window)
+                old_sp1=unpack(get_bytes(url_for(cycle,old_lead,"SP1")),"SP1",old_lead,window)
+                old_sp3=unpack(get_bytes(url_for(cycle,old_lead,"SP3")),"SP3",old_lead,window)
+                renderer.frame(old_lead,old_sp1,old_sp2,old_sp3,previous_components,write=False)
+                previous_components=old_sp2
+    # L'analisi H0 SP2 ha cumulati pari a zero.
+    previous=(sum(previous_components[k] for k in ("tirf","tsnowp","tgrp"))
+              if previous_components else np.zeros((rows,cols),dtype=np.float32))
     frames=[]
     OUT.mkdir(parents=True,exist_ok=True)
-    numeric_dir=Path(os.environ.get("RUNNER_TEMP",tempfile.gettempdir()))/"arome-numeric"
+    shard_id=f"h{leads[0]:02d}-{leads[-1]:02d}"
+    numeric_dir=Path(os.environ.get("RUNNER_TEMP",tempfile.gettempdir()))/f"arome-numeric-{run_id}-{shard_id}"
     shutil.rmtree(numeric_dir,ignore_errors=True)
     numeric_grid={
         "west":round(GRID_LON_0+window[2]*GRID_RES,5),
@@ -256,9 +293,8 @@ def run():
         "resolution_degrees":GRID_RES,
         "sampling":"nearest native grid cell; no spatial interpolation",
     }
-    numeric=NumericRunWriter(numeric_dir,iso(cycle))
-    renderer=Renderer(OUT)
-    for lead in LEADS:
+    numeric=NumericRunWriter(numeric_dir,iso(cycle),shard_id)
+    for lead in leads:
         blob=get_bytes(url_for(cycle,lead))
         accumulated=decode_sp2(blob,lead,window)
         sp2=unpack(blob,"SP2",lead,window)
@@ -276,18 +312,38 @@ def run():
         hourly=np.where(good,np.maximum(difference,0),np.nan)
         numeric.add("precip_1h",hourly,lead)
         filename=f"precip_h{lead:02d}.png"
-        Image.fromarray(rgba_from_mm(hourly),"RGBA").save(OUT/filename,optimize=True)
+        run_root=OUT/"runs"/run_id
+        run_root.mkdir(parents=True,exist_ok=True)
+        Image.fromarray(rgba_from_mm(hourly),"RGBA").save(run_root/filename,optimize=True)
         maximum=float(np.nanmax(hourly))
         frames.append({
             "lead_hours":lead,
             "valid_time":iso(cycle+dt.timedelta(hours=lead)),
             "accumulation_hours":1,
-            "image":f"data/arome/{filename}",
+            "image":f"data/arome/runs/{run_id}/{filename}",
             "max_mm":round(maximum,1)
         })
         previous=accumulated
-        print("Frame",lead,filename,"max",round(maximum,1),"size",(OUT/filename).stat().st_size,flush=True)
-    numeric_fields=numeric.finish(NUMERIC_RELEASE_BASE.format(run=numeric.run_id,revision=NUMERIC_DATA_REVISION),numeric_grid)
+        print("Frame",lead,filename,"max",round(maximum,1),"size",(run_root/filename).stat().st_size,flush=True)
+    chunk_tag=f"arome-numeric-{run_id}-{shard_id}"
+    release_base=f"https://github.com/matteotidili/sardegna-meteolive-data/releases/download/{chunk_tag}"
+    chunk_fields=numeric.finish(release_base,numeric_grid,leads)
+    if state_path.exists(): state_path.unlink()
+    np.savez_compressed(state_path,last_lead=np.array(leads[-1]),
+        running_max=renderer.running_max,running_min=renderer.running_min,running_gust=renderer.running_gust,
+        tirf=previous_components["tirf"],tsnowp=previous_components["tsnowp"],tgrp=previous_components["tgrp"])
+    prior_fields=existing.get("numeric_fields",{}) if existing.get("run_time")==iso(cycle) else {}
+    numeric_fields={}
+    for key,chunk in chunk_fields.items():
+        prior=prior_fields.get(key,{})
+        shard={"url":chunk["url"],"index_url":chunk["index_url"],"frames":chunk["frames"]}
+        numeric_fields[key]={**chunk,"shards":[*prior.get("shards",[]),shard],
+            "frames":[*prior.get("frames",[]),*chunk["frames"]]}
+    base_frames=existing.get("frames",[]) if existing.get("run_time")==iso(cycle) else []
+    all_frames=sorted([*base_frames,*frames],key=lambda item:item["lead_hours"])
+    complete=bool(all_frames) and [int(f["lead_hours"]) for f in all_frames]==list(range(1,MAX_LEAD+1))
+    if existing and existing.get("run_time")!=iso(cycle) and existing.get("publication_status","complete")=="complete":
+        (OUT/"forecast-complete.json").write_text(json.dumps(existing,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
     meta={
         "model":"AROME-France HD",
         "domain":"EURW1S100-WesternMediterranean-H51",
@@ -295,12 +351,18 @@ def run():
         # Palette precisa del raster orario: il frontend non deve inventare
         # soglie o colori indipendenti dai PNG generati dal backend.
         "hourly_precip_stops":[[value,list(color)] for value,color in PALETTE if value>0],
-        "product_path_template":"data/arome/products/{parameter}/h{lead:02d}.webp",
+        "product_path_template":f"data/arome/runs/{run_id}/products/{{parameter}}/h{{lead:02d}}.webp",
         "product_count":len(renderer.manifest()),
-        "numeric_revision":NUMERIC_DATA_REVISION,
+        "numeric_revision":NUMERIC_DATA_REVISION+1,
+        "numeric_schema_version":2,
+        "numeric_shard":{"tag":chunk_tag,"leads":leads,"asset_names":sorted([p.name for p in numeric_dir.iterdir() if p.is_file()])},
         "numeric_fields":numeric_fields,
         "numeric_fields_license_note":"Campi numerici derivati dai GRIB2 originali Météo-France. I frame vengono distribuiti come membri gzip indipendenti in asset pubblici GitHub Release; il manifest espone byte range, codifica, unità e quantizzazione.",
-        "forecast_horizon_hours":LEADS[-1],
+        "forecast_horizon_hours":MAX_LEAD,
+        "available_horizon_hours":max(int(frame["lead_hours"]) for frame in all_frames),
+        "available_leads":[int(frame["lead_hours"]) for frame in all_frames],
+        "publication_status":"complete" if complete else "partial",
+        "updated_at":iso(dt.datetime.now(dt.timezone.utc)),
         "domain_note":"Copertura effettiva AROME variabile entro la griglia EURW1S100; sud del Mediterraneo non coperto sotto 37,5°N. Celle mancanti trasparenti.",
         "producer":"Météo-France",
         "source":SOURCE,
@@ -311,10 +373,14 @@ def run():
         "run_time":iso(cycle),
         "generated_at":iso(dt.datetime.now(dt.timezone.utc)),
         "bounds":bounds,
-        "frames":frames,
+        "frames":all_frames,
     }
-    META.write_text(json.dumps(meta,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
-    print("JSON salvato:",META,len(frames),"frame",flush=True)
+    temporary=META.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(meta,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
+    temporary.replace(META)
+    if complete:
+        (OUT/"forecast-complete.json").write_text(json.dumps(meta,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
+    print("JSON aggiornato:",META,len(all_frames),"/",MAX_LEAD,"frame; stato",meta["publication_status"],flush=True)
 
 if __name__=="__main__":
     run()

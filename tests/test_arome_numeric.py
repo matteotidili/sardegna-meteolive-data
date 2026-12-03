@@ -104,6 +104,31 @@ class NumericEncodingTests(unittest.TestCase):
             self.assertAlmostEqual(float(decoded[1, 2]), float(t2m_grid[1, 2]), places=2)
             self.assertEqual(index["frames"][36]["lead_hours"], 37)
 
+    def test_partial_run_writes_an_independent_immutable_shard(self):
+        grid = np.arange(6, dtype=np.float32).reshape(2, 3)
+        with tempfile.TemporaryDirectory() as tmp:
+            writer = NumericRunWriter(Path(tmp), "2026-12-03T12:00:00Z", "h01-02")
+            try:
+                for key, spec in ENCODINGS.items():
+                    values = float(spec["offset"]) + grid * float(spec["scale"])
+                    if key == "precip_phase": values = np.array([[0, 1, 2], [3, 4, np.nan]], dtype=np.float32)
+                    writer.add(key, values, 1)
+                    writer.add(key, values + (float(spec["scale"]) if key != "precip_phase" else 0), 2)
+                fields = writer.finish("https://example.test/arome-numeric-20261203T120000Z-h01-02", {
+                    "west": 8.0, "east": 8.02, "north": 42.0, "south": 41.99,
+                    "step_degrees": 0.01, "width": 3, "height": 2,
+                }, [1, 2])
+            finally:
+                writer.close()
+            self.assertTrue(fields["t2m"]["url"].endswith("arome-t2m-20261203T120000Z-h01-02.pack"))
+            self.assertEqual([frame["lead_hours"] for frame in fields["t2m"]["frames"]], [1, 2])
+            bad = NumericRunWriter(Path(tmp) / "bad", "2026-12-03T12:00:00Z", "h01")
+            bad.add("t2m", grid, 1)
+            with self.assertRaisesRegex(ValueError, "expected leads"):
+                # A manifest cannot claim a lead missing from its immutable shard.
+                bad.finish("https://example.test", {}, [1, 2])
+            bad.close()
+
 
 if __name__ == "__main__":
     unittest.main()
