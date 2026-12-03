@@ -47,6 +47,14 @@ class BundleTests(unittest.TestCase):
     def test_accepts_matching_full_h51_bundle(self):
         self.assertEqual(BUNDLE.validate_bundle(self.root), CYCLE)
 
+    def test_accepts_a_coherent_partial_prefix(self):
+        self.forecast["frames"] = self.forecast["frames"][:3]
+        self.vectors["frames"] = self.vectors["frames"][:3]
+        for lead in range(4, 52):
+            (self.path / f"wind_vectors/h{lead:02d}.bin").unlink()
+        self.write_manifests()
+        self.assertEqual(BUNDLE.validate_bundle(self.root), CYCLE)
+
     def test_rejects_non_object_manifest_as_repairable_validation_error(self):
         for name in ("forecast.json", "wind_vectors.json"):
             with self.subTest(manifest=name):
@@ -73,7 +81,7 @@ class BundleTests(unittest.TestCase):
                                   count=len(frames)):
                     manifest["frames"] = frames
                     self.write_manifests()
-                    with self.assertRaisesRegex(ValueError, "H\\+01..51"):
+                    with self.assertRaisesRegex(ValueError, "scadenze contigue|stesse scadenze"):
                         BUNDLE.validate_bundle(self.root)
             manifest["frames"] = original
 
@@ -125,6 +133,13 @@ class PublicationTests(unittest.TestCase):
         self.assertFalse(BUNDLE.candidate_is_current(CYCLE, newer, "vectors"))
 
     def test_rejected_push_refetches_and_never_overwrites_newer_cycle(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        path = root / "data/arome"
+        path.mkdir(parents=True)
+        (path / "forecast.json").write_text(json.dumps({"run_time": CYCLE, "frames": [], "parameters": {}}))
+        (path / "wind_vectors.json").write_text(json.dumps({"frames": []}))
         calls = []
         remote_cycles = iter([CYCLE, "2026-11-11T06:00:00Z"])
         def git(root, *args, check=True, capture_output=False):
@@ -136,7 +151,7 @@ class PublicationTests(unittest.TestCase):
         with patch.object(BUNDLE, "validate_bundle", return_value=CYCLE), \
              patch.object(BUNDLE, "git", side_effect=git), \
              patch.object(BUNDLE.time, "sleep"):
-            self.assertFalse(BUNDLE.publish())
+            self.assertFalse(BUNDLE.publish(root=root))
         self.assertEqual(sum(args[0] == "fetch" for args in calls), 2)
         self.assertEqual([args for args in calls if args[0] == "push"],
                          [("push", "origin", "HEAD:main")])

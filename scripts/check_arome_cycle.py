@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Lightweight 10-minute AROME availability watcher.
-
-This watcher never downloads or processes GRIB files. It dispatches the full
-collector only when a newer cycle passes the same SP1/SP2/SP3 readiness checks
-as the collector. The expensive workflow remains serialized and keeps the last
-published forecast until it commits a complete replacement.
-"""
+"""Lightweight watcher for contiguous, per-lead AROME availability."""
 from __future__ import annotations
 
 import datetime as dt
@@ -58,23 +52,34 @@ def head_ok(url: str, check_size: bool) -> tuple[bool, str | None]:
         return False, None
 
 
-def cycle_ready(candidate: dt.datetime, probe: Callable[[str, bool], tuple[bool, str | None]]) -> tuple[bool, list[str | None]]:
-    # Keep this set in sync with update_arome_hd.py::cycle_ready. H+51 is
-    # required by today's full-run collector, so this dispatch avoids failed
-    # heavy jobs while still checking for readiness every ten minutes.
-    probes = [
-        ("SP2", 1, True), ("SP2", 31, True), ("SP2", 51, True),
-        ("SP1", 1, False), ("SP1", 31, False), ("SP1", 51, False),
-        ("SP3", 1, False), ("SP3", 31, False), ("SP3", 51, False),
-    ]
+def available_leads(candidate: dt.datetime, probe: Callable[[str, bool], tuple[bool, str | None]],
+                    start: int = 1, maximum: int = 51) -> tuple[list[int], list[str | None]]:
+    """Return only the contiguous lead prefix present in all required GRIB packs.
+
+    A missing lead stops the prefix: a later available file is never treated as
+    proof that intermediate SP1/SP2/SP3 files exist.
+    """
+    leads: list[int] = []
     last_modified: list[str | None] = []
-    for pack, lead, check_size in probes:
-        ready, modified = probe(url_for(candidate, lead, pack), check_size)
-        last_modified.append(modified)
-        if not ready:
-            print(f"AROME non pronto: run={iso(candidate)} pack={pack} H+{lead:02d}", flush=True)
-            return False, last_modified
-    return True, last_modified
+    for lead in range(start, maximum + 1):
+        lead_ready = True
+        for pack in ("SP1", "SP2", "SP3"):
+            ready, modified = probe(url_for(candidate, lead, pack), pack == "SP2")
+            last_modified.append(modified)
+            if not ready:
+                print(f"AROME non pronto: run={iso(candidate)} pack={pack} H+{lead:02d}", flush=True)
+                lead_ready = False
+                break
+        if not lead_ready:
+            break
+        leads.append(lead)
+    return leads, last_modified
+
+
+def cycle_ready(candidate: dt.datetime, probe: Callable[[str, bool], tuple[bool, str | None]]) -> tuple[bool, list[str | None]]:
+    """Legacy compatibility wrapper: readiness means at least H+1 is complete."""
+    leads, modified = available_leads(candidate, probe, maximum=1)
+    return bool(leads), modified
 
 
 def workflow_state(token: str) -> tuple[bool, bool]:
@@ -101,9 +106,12 @@ def workflow_state(token: str) -> tuple[bool, bool]:
     return active, recent_failed
 
 
-def dispatch(token: str, candidate: dt.datetime) -> None:
+def dispatch(token: str, candidate: dt.datetime, available_through: int | None = None) -> None:
     url = f"https://api.github.com/repos/{OWNER_REPO}/actions/workflows/{UPDATE_WORKFLOW}/dispatches"
-    body = json.dumps({"ref": "main", "inputs": {"run_time": iso(candidate)}}).encode()
+    inputs = {"run_time": iso(candidate)}
+    if available_through is not None:
+        inputs["available_through"] = str(available_through)
+    body = json.dumps({"ref": "main", "inputs": inputs}).encode()
     request = urllib.request.Request(url, data=body, method="POST", headers={
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
@@ -119,23 +127,30 @@ def dispatch(token: str, candidate: dt.datetime) -> None:
 def run_once(now: dt.datetime, published_run: dt.datetime,
              probe: Callable[[str, bool], tuple[bool, str | None]],
              active: bool, recent_failed: bool,
-             trigger: Callable[[dt.datetime], None]) -> dt.datetime | None:
+             trigger: Callable[[dt.datetime, int], None], published_leads: list[int] | None = None,
+             published_complete: bool = True) -> dt.datetime | None:
     if active:
         print("AROME check: elaborazione full già in coda o in corso", flush=True)
         return None
     if recent_failed:
         print("AROME check: nuovo tentativo differito dopo errore recente", flush=True)
         return None
-    for candidate in candidates(now, published_run):
+    choices = list(candidates(now, published_run))
+    if not published_complete:
+        choices.insert(0, published_run)
+    for candidate in choices:
         started = time.monotonic()
-        ready, modified = cycle_ready(candidate, probe)
+        first = (max(published_leads or [0]) + 1) if candidate == published_run else 1
+        leads, modified = available_leads(candidate, probe, start=first, maximum=min(51, first + 2))
+        ready = bool(leads)
         elapsed = time.monotonic() - started
-        print(f"AROME check: run={iso(candidate)} ready={str(ready).lower()} "
-              f"probe_seconds={elapsed:.2f} last_modified_headers={sum(v is not None for v in modified)}/9",
+        print(f"AROME check: run={iso(candidate)} available_through={leads[-1] if leads else 0} "
+              f"new_leads={len(leads)} probe_seconds={elapsed:.2f} "
+              f"last_modified_headers={sum(v is not None for v in modified)}/{len(modified)}",
               flush=True)
         if ready:
-            trigger(candidate)
-            print(f"AROME check: workflow avviato per {iso(candidate)}", flush=True)
+            trigger(candidate, leads[-1])
+            print(f"AROME check: workflow avviato per {iso(candidate)} fino a H+{leads[-1]:02d}", flush=True)
             return candidate
     print(f"AROME check: nessuna nuova corsa completa; pubblicata={iso(published_run)}", flush=True)
     return None
@@ -147,9 +162,11 @@ def main() -> None:
         raise RuntimeError("GITHUB_TOKEN mancante")
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     published_run = dt.datetime.fromisoformat(str(manifest["run_time"]).replace("Z", "+00:00"))
+    published_leads = [int(frame["lead_hours"]) for frame in manifest.get("frames", [])]
+    published_complete = manifest.get("publication_status") == "complete" or len(published_leads) >= 51
     active, recent_failed = workflow_state(token)
     run_once(dt.datetime.now(dt.timezone.utc), published_run, head_ok, active, recent_failed,
-             lambda candidate: dispatch(token, candidate))
+             lambda candidate, through: dispatch(token, candidate, through), published_leads, published_complete)
 
 
 if __name__ == "__main__":

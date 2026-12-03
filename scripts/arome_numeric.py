@@ -173,10 +173,11 @@ def decode_grid(key: str, raw: bytes, shape: tuple[int, int]) -> np.ndarray:
 class NumericRunWriter:
     """Write one tiled, range-addressable pack per parameter and run."""
 
-    def __init__(self, directory: Path, run_time: str):
+    def __init__(self, directory: Path, run_time: str, shard_id: str | None = None):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         self.run_id = run_time.replace("-", "").replace(":", "").replace("Z", "Z")
+        self.shard_id = shard_id
         self._files: dict[str, Any] = {}
         self._frames: dict[str, list[dict[str, Any]]] = {key: [] for key in ENCODINGS}
         self._shape: tuple[int, int] | None = None
@@ -195,7 +196,8 @@ class NumericRunWriter:
             raise ValueError(f"AROME numeric: inconsistent grid shape for {key}")
         handle = self._files.get(key)
         if handle is None:
-            filename = self.directory / f"arome-{key}-{self.run_id}.pack"
+            suffix = f"-{self.shard_id}" if self.shard_id else ""
+            filename = self.directory / f"arome-{key}-{self.run_id}{suffix}.pack"
             handle = filename.open("wb")
             self._files[key] = handle
         height, width = values.shape
@@ -211,7 +213,7 @@ class NumericRunWriter:
                               "offset": offset, "compressed_bytes": len(compressed), "raw_bytes": len(raw)})
         self._frames[key].append({"lead_hours": int(lead), "tiles": tiles})
 
-    def finish(self, release_base: str, grid: dict[str, Any]) -> dict[str, Any]:
+    def finish(self, release_base: str, grid: dict[str, Any], expected_leads: list[int] | None = None) -> dict[str, Any]:
         for handle in self._files.values():
             handle.flush()
             handle.close()
@@ -219,13 +221,19 @@ class NumericRunWriter:
         fields: dict[str, Any] = {}
         for key, spec in ENCODINGS.items():
             frames = self._frames[key]
-            if [x["lead_hours"] for x in frames] != list(range(1, 52)):
+            leads = [x["lead_hours"] for x in frames]
+            if not leads or leads != sorted(set(leads)):
+                raise ValueError(f"AROME numeric: {key} has no frames or duplicate/out-of-order leads")
+            if expected_leads is not None and leads != expected_leads:
+                raise ValueError(f"AROME numeric: {key} does not contain the expected leads {expected_leads}")
+            if expected_leads is None and leads != list(range(1, 52)):
                 raise ValueError(f"AROME numeric: {key} does not contain H+01..51")
-            name = f"arome-{key}-{self.run_id}.pack"
+            suffix = f"-{self.shard_id}" if self.shard_id else ""
+            name = f"arome-{key}-{self.run_id}{suffix}.pack"
             path = self.directory / name
             if not path.is_file() or path.stat().st_size != frames[-1]["tiles"][-1]["offset"] + frames[-1]["tiles"][-1]["compressed_bytes"]:
                 raise ValueError(f"AROME numeric: incomplete pack {name}")
-            index_name = f"arome-{key}-{self.run_id}.index.json"
+            index_name = f"arome-{key}-{self.run_id}{suffix}.index.json"
             index_path = self.directory / index_name
             index_path.write_text(json.dumps({
                 "schema_version": 1, "parameter": key, "run_time": self.run_id,

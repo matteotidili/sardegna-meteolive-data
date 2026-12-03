@@ -32,9 +32,11 @@ def run_time(value):
 
 def frames(document, label):
     rows = document.get("frames")
-    if (not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows)
-            or [row.get("lead_hours") for row in rows] != LEADS):
-        raise ValueError(f"AROME: {label} deve contenere una volta ciascuna scadenza H+01..51")
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        raise ValueError(f"AROME: {label} deve essere una lista di frame")
+    leads=[row.get("lead_hours") for row in rows]
+    if not leads or leads != list(range(1,max(leads)+1)):
+        raise ValueError(f"AROME: {label} deve contenere scadenze contigue da H+01")
     return rows
 
 
@@ -52,22 +54,24 @@ def validate_bundle(root=Path(".")):
     if forecast.get("model") != "AROME-France HD" or vectors.get("model") != "AROME-France HD":
         raise ValueError("AROME: modello inatteso")
     if forecast.get("forecast_horizon_hours") != 51:
-        raise ValueError("AROME: orizzonte diverso da H+51")
+        raise ValueError("AROME: orizzonte previsto diverso da H+51")
     grid = vectors.get("grid") or {}
     if not isinstance(grid, dict) or any(grid.get(key) != value for key, value in GRID.items()):
         raise ValueError("AROME: geometria o codifica dei vettori inattesa")
     raster_frames = frames(forecast, "raster")
     vector_frames = frames(vectors, "vettori")
     cells = GRID["width"] * GRID["height"]
+    if [x["lead_hours"] for x in raster_frames] != [x["lead_hours"] for x in vector_frames]:
+        raise ValueError("AROME: raster e vettori non hanno le stesse scadenze disponibili")
     for raster, vector in zip(raster_frames, vector_frames):
         lead = raster["lead_hours"]
         valid = start + timedelta(hours=lead)
         if run_time(raster.get("valid_time")) != valid or run_time(vector.get("valid_time")) != valid:
             raise ValueError(f"AROME: validità non coerente per H+{lead:02d}")
-        expected_file = f"data/arome/wind_vectors/h{lead:02d}.bin"
-        if vector.get("file") != expected_file:
+        vector_file = vector.get("file")
+        if not isinstance(vector_file,str) or not vector_file.startswith(("data/arome/runs/","data/arome/wind_vectors/")):
             raise ValueError(f"AROME: percorso vettori inatteso per H+{lead:02d}")
-        raw = (root / expected_file).read_bytes()
+        raw = (root / vector_file).read_bytes()
         if len(raw) != cells * 4:
             raise ValueError(f"AROME: dimensione binaria errata per H+{lead:02d}")
         valid_cells = 0
@@ -101,10 +105,19 @@ def publish(mode="full", root=Path(".")):
     """One commit, with a remote freshness check on every non-forced push retry."""
     root = Path(root)
     candidate = validate_bundle(root)
-    files = [VECTORS, "data/arome/wind_vectors/"]
+    vector_doc=json.loads((root/VECTORS).read_text(encoding="utf-8"))
+    files = [VECTORS, *[str(frame["file"]) for frame in vector_doc.get("frames",[])]]
     if mode == "full":
-        files += [FORECAST, "data/arome/products/"]
-        files += [f"data/arome/precip_h{lead:02d}.png" for lead in LEADS]
+        forecast=json.loads((root/FORECAST).read_text(encoding="utf-8"))
+        files += [FORECAST]
+        if (root/"data/arome/forecast-complete.json").is_file():
+            files.append("data/arome/forecast-complete.json")
+        files += [str(frame["image"]) for frame in forecast.get("frames",[]) if frame.get("image")]
+        template=str(forecast.get("product_path_template",""))
+        for parameter in forecast.get("parameters",{}):
+            for frame in forecast.get("frames",[]):
+                lead=int(frame["lead_hours"])
+                files.append(template.replace("{parameter}",str(parameter)).replace("{lead:02d}",f"{lead:02d}").replace("{lead}",f"{lead:02d}"))
     elif mode != "vectors":
         raise ValueError("Modalità pubblicazione AROME non valida")
     git(root, "config", "user.name", "sardegna-meteolive-data-bot")
@@ -116,7 +129,7 @@ def publish(mode="full", root=Path(".")):
         return False
     if changes.returncode != 1:
         changes.check_returncode()
-    message = ("Aggiorna AROME HD H+51 e vettori 10 m della stessa corsa"
+    message = ("Aggiorna progressivamente AROME HD e vettori 10 m"
                if mode == "full" else "Ripristina vettori AROME 10 m della corsa pubblicata")
     git(root, "commit", "-m", message)
     for attempt in range(1, 6):
@@ -149,7 +162,7 @@ def main():
     if args.command == "publish":
         publish(args.mode)
     else:
-        print("AROME: raster e 51 campi U/V convalidati per", validate_bundle(), flush=True)
+        print("AROME: raster e tutti i campi U/V disponibili convalidati per", validate_bundle(), flush=True)
 
 
 if __name__ == "__main__":

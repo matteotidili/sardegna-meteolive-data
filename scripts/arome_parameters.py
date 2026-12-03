@@ -148,8 +148,9 @@ def palette_image(value, key):
     return Image.fromarray(rgba,"RGBA")
 
 class Renderer:
-    def __init__(self,out):
-        self.root=Path(out)/"products"
+    def __init__(self,out,run_id=None):
+        run_root = Path(out)/"runs"/str(run_id) if run_id else Path(out)
+        self.root=run_root/"products"
         self.old={}
         self.running_max=None
         self.running_min=None
@@ -164,7 +165,7 @@ class Renderer:
         self.bytes+=target.stat().st_size
         self.frames+=1
 
-    def frame(self,lead,sp1,sp2,sp3,previous_sp2):
+    def frame(self,lead,sp1,sp2,sp3,previous_sp2,write=True):
         required={"2t","2r","10u","10v","max_10efg","max_10nfg"}
         if set(sp1)!=required:raise RuntimeError("SP1 incomplete")
         temp=sp1["2t"]-273.15
@@ -218,8 +219,9 @@ class Renderer:
             "frozen_acc":cum_snow+cum_graupel,"precip_phase":phase,
             "sim_ir":sp3["sim_ir"]-273.15
         }
-        for name,array in products.items():
-            self.write(name,array,lead)
+        if write:
+            for name,array in products.items():
+                self.write(name,array,lead)
         print(f"Products H+{lead:02d}: {len(products)} WebP; total output {self.bytes/1048576:.1f} MB",flush=True)
         return products
 
