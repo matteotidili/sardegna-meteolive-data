@@ -2,7 +2,7 @@ import datetime as dt
 import unittest
 
 from scripts.check_arome_cycle import candidates, cycle_ready, iso, run_once, dispatch
-from scripts.arome_numeric_release import releases_to_delete
+from scripts.arome_numeric_release import releases_to_delete, release_tag
 
 
 UTC = dt.timezone.utc
@@ -74,6 +74,27 @@ class AromeWatchTests(unittest.TestCase):
         self.assertEqual(json.loads(request.data), {
             "ref": "main", "inputs": {"run_time": "2026-12-03T12:00:00Z"}
         })
+
+    def test_numeric_revision_gets_a_new_immutable_release_tag(self):
+        self.assertEqual(release_tag("2026-12-03T09:00:00Z", 2), "arome-numeric-20261203T090000Z-r2")
+        self.assertEqual(release_tag("2026-12-03T09:00:00Z", 1), "arome-numeric-20261203T090000Z")
+
+    def test_release_cleanup_keeps_previous_run_not_previous_revision(self):
+        tags = [
+            "arome-numeric-20261203T030000Z",
+            "arome-numeric-20261203T060000Z",
+            "arome-numeric-20261203T090000Z",
+            "arome-numeric-20261203T090000Z-r2",
+        ]
+        self.assertEqual(releases_to_delete(tags, "arome-numeric-20261203T090000Z-r2"), tags[:2])
+
+    def test_release_cleanup_keeps_old_revision_as_fallback_when_new_missing(self):
+        tags = [
+            "arome-numeric-20261203T030000Z",
+            "arome-numeric-20261203T060000Z",
+            "arome-numeric-20261203T090000Z",
+        ]
+        self.assertEqual(releases_to_delete(tags, "arome-numeric-20261203T090000Z-r2"), tags[:1])
 
     def test_numeric_release_cleanup_keeps_current_and_previous_run(self):
         tags = [

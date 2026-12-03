@@ -2,6 +2,11 @@ name: Test and deploy AROME numeric proxy
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'cloudflare/arome-worker/**'
+      - '.github/workflows/deploy-arome-worker.yml'
 
 permissions:
   contents: write

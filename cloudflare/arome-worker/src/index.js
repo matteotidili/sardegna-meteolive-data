@@ -14,7 +14,7 @@ function reply(status, body, origin, extra = {}) {
   return new Response(body, {status, headers});
 }
 function asset(url) {
-  const m = url.pathname.match(/^\/numeric\/(arome-numeric-(\d{8}T\d{2}(?:\d{4})?Z))\/(arome-([a-z0-9_]+)-(\d{8}T\d{2}(?:\d{4})?Z)\.(pack|index\.json))$/);
+  const m = url.pathname.match(/^\/numeric\/(arome-numeric-(\d{8}T\d{2}(?:\d{4})?Z)(?:-r\d+)?)\/(arome-([a-z0-9_]+)-(\d{8}T\d{2}(?:\d{4})?Z)\.(pack|index\.json))$/);
   return m && m[2] === m[5] && PARAMETERS.has(m[4]) ? {tag:m[1], filename:m[3]} : null;
 }
 function rangeOk(value) {

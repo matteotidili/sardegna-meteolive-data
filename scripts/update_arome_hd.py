@@ -45,7 +45,8 @@ PALETTE = [
     (10.0,(242,145,43)), (20.0,(224,61,52)), (40.0,(180,42,160)),
     (80.0,(255,132,232))
 ]
-NUMERIC_RELEASE_BASE = "https://github.com/matteotidili/sardegna-meteolive-data/releases/download/arome-numeric-{run}"
+NUMERIC_DATA_REVISION = 2
+NUMERIC_RELEASE_BASE = "https://github.com/matteotidili/sardegna-meteolive-data/releases/download/arome-numeric-{run}-r{revision}"
 
 def iso(date):
     return date.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -227,6 +228,7 @@ def run():
                 and existing.get("parameters",{}).get("rain_acc",{}).get("stops")==[
                     [value,list(color)] for value,color in STOPS["precip_total"]
                 ]
+                and existing.get("numeric_revision")==NUMERIC_DATA_REVISION
                 and len(existing.get("numeric_fields",{}))==len(NUMERIC_ENCODINGS)
                 and (OUT/"products"/"t2m"/"h51.webp").is_file()
                 and (OUT/"products"/"sim_ir"/"h51.webp").is_file()):
@@ -285,7 +287,7 @@ def run():
         })
         previous=accumulated
         print("Frame",lead,filename,"max",round(maximum,1),"size",(OUT/filename).stat().st_size,flush=True)
-    numeric_fields=numeric.finish(NUMERIC_RELEASE_BASE.format(run=numeric.run_id),numeric_grid)
+    numeric_fields=numeric.finish(NUMERIC_RELEASE_BASE.format(run=numeric.run_id,revision=NUMERIC_DATA_REVISION),numeric_grid)
     meta={
         "model":"AROME-France HD",
         "domain":"EURW1S100-WesternMediterranean-H51",
@@ -295,6 +297,7 @@ def run():
         "hourly_precip_stops":[[value,list(color)] for value,color in PALETTE if value>0],
         "product_path_template":"data/arome/products/{parameter}/h{lead:02d}.webp",
         "product_count":len(renderer.manifest()),
+        "numeric_revision":NUMERIC_DATA_REVISION,
         "numeric_fields":numeric_fields,
         "numeric_fields_license_note":"Campi numerici derivati dai GRIB2 originali Météo-France. I frame vengono distribuiti come membri gzip indipendenti in asset pubblici GitHub Release; il manifest espone byte range, codifica, unità e quantizzazione.",
         "forecast_horizon_hours":LEADS[-1],

@@ -11,6 +11,12 @@ test("accepts only matching release assets and known parameters", () => {
   assert.equal(pathParts(new URL(`https://worker.test/numeric/${tag}/arome-t2m-20261202T00Z.pack`)), null);
 });
 
+test("accepts versioned immutable release tags", () => {
+  const revision = "arome-numeric-20261203T090000Z-r2";
+  const asset = "arome-t2m-20261203T090000Z.pack";
+  assert.deepEqual(pathParts(new URL(`https://worker.test/numeric/${revision}/${asset}`)), { tag: revision, filename: asset });
+});
+
 test("allows bounded single byte ranges only", () => {
   assert.equal(rangeAllowed("bytes=20-99"), true);
   assert.equal(rangeAllowed("bytes=0-2097151"), true);

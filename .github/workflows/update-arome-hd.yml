@@ -78,7 +78,7 @@ jobs:
               assert field['tile_size']==256
               assert len(field['frames'])==51
               assert field['max_quantization_error']<=0.05, name
-              run_tag=obj['run_time'].replace('-','').replace(':','')
+              run_tag=obj['run_time'].replace('-','').replace(':','')+'-r'+str(obj['numeric_revision'])
               assert field['url'].startswith('https://github.com/matteotidili/sardegna-meteolive-data/releases/download/arome-numeric-'+run_tag+'/')
               assert field['index_url'].startswith('https://github.com/matteotidili/sardegna-meteolive-data/releases/download/arome-numeric-'+run_tag+'/')
           for product in params:
