@@ -29,7 +29,7 @@ class NumericEncodingTests(unittest.TestCase):
                 valid = np.isfinite(values)
                 error = np.abs(decoded[valid] - values[valid])
                 self.assertLessEqual(float(error.max()), ENCODINGS[key]["scale"] / 2 + 1e-4)
-                self.assertTrue(np.isnan(decoded[0, 2]))
+                self.assertTrue(np.isnan(decoded[0, 3]))
 
     def test_phase_is_lossless_and_out_of_range_data_is_rejected(self):
         phase = np.array([[0.0, 1.0, 2.0, 3.0, 4.0, np.nan]], dtype=np.float32)
