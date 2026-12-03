@@ -1,0 +1,60 @@
+import datetime as dt
+import unittest
+
+from scripts.check_arome_cycle import candidates, cycle_ready, iso, run_once
+
+
+UTC = dt.timezone.utc
+
+
+class AromeWatchTests(unittest.TestCase):
+    def test_only_checks_cycles_newer_than_published(self):
+        now = dt.datetime(2026, 12, 3, 13, 7, tzinfo=UTC)
+        published = dt.datetime(2026, 12, 3, 3, 0, tzinfo=UTC)
+        self.assertEqual([iso(x) for x in candidates(now, published)], [
+            "2026-12-03T12:00:00Z", "2026-12-03T09:00:00Z", "2026-12-03T06:00:00Z",
+        ])
+
+    def test_cycle_requires_same_complete_probe_set_as_collector(self):
+        seen = []
+        def all_ready(url, check_size):
+            seen.append((url, check_size))
+            return True, "Thu, 03 Dec 2026 12:00:00 GMT"
+        candidate = dt.datetime(2026, 12, 3, 6, 0, tzinfo=UTC)
+        ready, modified = cycle_ready(candidate, all_ready)
+        self.assertTrue(ready)
+        self.assertEqual(len(seen), 9)
+        self.assertEqual(sum(check_size for _, check_size in seen), 3)
+        self.assertEqual(len(modified), 9)
+
+    def test_incomplete_pack_stops_checks_and_does_not_dispatch(self):
+        seen = []
+        def incomplete(url, check_size):
+            seen.append(url)
+            return len(seen) == 1, None
+        candidate = dt.datetime(2026, 12, 3, 6, 0, tzinfo=UTC)
+        ready, _ = cycle_ready(candidate, incomplete)
+        self.assertFalse(ready)
+        self.assertEqual(len(seen), 2)
+
+    def test_dispatches_only_new_complete_candidate(self):
+        now = dt.datetime(2026, 12, 3, 13, 7, tzinfo=UTC)
+        published = dt.datetime(2026, 12, 3, 3, 0, tzinfo=UTC)
+        dispatched = []
+        def probe(url, check_size):
+            return "/2026-12-03T06:00:00Z/" in url, "Thu, 03 Dec 2026 12:00:00 GMT"
+        found = run_once(now, published, probe, False, False, dispatched.append)
+        self.assertEqual(found, dt.datetime(2026, 12, 3, 6, 0, tzinfo=UTC))
+        self.assertEqual(dispatched, [found])
+
+    def test_active_or_recent_failed_workflow_never_dispatches_again(self):
+        now = dt.datetime(2026, 12, 3, 13, 7, tzinfo=UTC)
+        published = dt.datetime(2026, 12, 3, 3, 0, tzinfo=UTC)
+        for active, failed in ((True, False), (False, True)):
+            called = []
+            self.assertIsNone(run_once(now, published, lambda *_: (True, None), active, failed, called.append))
+            self.assertEqual(called, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
