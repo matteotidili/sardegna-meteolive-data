@@ -18,7 +18,7 @@ class NumericEncodingTests(unittest.TestCase):
         cases = {
             "t2m": np.array([[-12.345, 8.127, np.nan]], dtype=np.float32),
             "wind10": np.array([[0.0, 3.141, np.nan]], dtype=np.float32),
-            "pressure_sfc": np.array([[987.65, 1013.254, np.nan]], dtype=np.float32),
+            "pressure_sfc": np.array([[540.0, 987.65, 1050.0, np.nan]], dtype=np.float32),
             "cape": np.array([[0.0, 1214.26, np.nan]], dtype=np.float32),
             "precip_1h": np.array([[0.0, 3.147, np.nan]], dtype=np.float32),
         }
