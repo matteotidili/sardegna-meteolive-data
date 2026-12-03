@@ -50,6 +50,17 @@ def publish() -> bool:
     return True
 
 
+def releases_to_delete(tags: list[str], current_tag: str) -> list[str]:
+    """Keep the published run and one previous immutable run for stale clients."""
+    candidates = sorted(
+        (tag for tag in tags if tag.startswith(TAG_PREFIX) and tag != current_tag),
+        reverse=True,
+    )
+    keep = {current_tag} if current_tag in tags else set()
+    keep.update(candidates[:1] if keep else candidates[:2])
+    return [tag for tag in tags if tag.startswith(TAG_PREFIX) and tag not in keep]
+
+
 def cleanup() -> None:
     result = subprocess.run(["git", "show", "origin/main:data/arome/forecast.json"],
                             check=True, text=True, capture_output=True)
@@ -58,10 +69,9 @@ def cleanup() -> None:
     current_tag = TAG_PREFIX + run_id
     result = gh("release", "list", "--limit", "100", "--json", "tagName", "-q", ".[].tagName", capture=True)
     tags = [line.strip() for line in result.stdout.splitlines() if line.strip().startswith(TAG_PREFIX)]
-    for tag in tags:
-        if tag != current_tag:
-            gh("release", "delete", tag, "--yes")
-            print("AROME numerici: rimossa release obsoleta", tag)
+    for tag in releases_to_delete(tags, current_tag):
+        gh("release", "delete", tag, "--yes")
+        print("AROME numerici: rimossa release oltre la finestra di conservazione", tag)
     print("AROME numerici: release sincronizzata con la corsa", manifest["run_time"])
 
 

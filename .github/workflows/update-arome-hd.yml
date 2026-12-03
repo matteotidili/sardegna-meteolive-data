@@ -14,7 +14,6 @@ on:
       - 'scripts/update_arome_wind_vectors.py'
       - 'scripts/arome_bundle.py'
       - 'scripts/arome_numeric.py'
-      - 'scripts/arome_numeric_release.py'
       - 'tests/test_arome_bundle.py'
       - 'tests/test_arome_numeric.py'
 permissions:
