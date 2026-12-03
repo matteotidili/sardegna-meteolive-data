@@ -34,7 +34,7 @@ ENCODINGS: dict[str, dict[str, Any]] = {
     "gust10": {"dtype": "<u2", "scale": 0.01, "offset": 0.0, "missing": MISSING_U16},
     "gustmaxrun": {"dtype": "<u2", "scale": 0.01, "offset": 0.0, "missing": MISSING_U16},
     "cape": {"dtype": "<u2", "scale": 0.1, "offset": 0.0, "missing": MISSING_U16},
-    "pressure_sfc": {"dtype": "<u2", "scale": 0.01, "offset": 600.0, "missing": MISSING_U16},
+    "pressure_sfc": {"dtype": "<u2", "scale": 0.02, "offset": 0.0, "missing": MISSING_U16},
     "cloud_low": {"dtype": "<u2", "scale": 0.01, "offset": 0.0, "missing": MISSING_U16},
     "cloud_mid": {"dtype": "<u2", "scale": 0.01, "offset": 0.0, "missing": MISSING_U16},
     "cloud_high": {"dtype": "<u2", "scale": 0.01, "offset": 0.0, "missing": MISSING_U16},
