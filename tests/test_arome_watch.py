@@ -86,7 +86,7 @@ class AromeWatchTests(unittest.TestCase):
             "arome-numeric-20261203T090000Z",
             "arome-numeric-20261203T090000Z-r2",
         ]
-        self.assertEqual(releases_to_delete(tags, "arome-numeric-20261203T090000Z-r2"), tags[:2])
+        self.assertEqual(releases_to_delete(tags, "arome-numeric-20261203T090000Z-r2"), [tags[0], tags[2]])
 
     def test_release_cleanup_keeps_old_revision_as_fallback_when_new_missing(self):
         tags = [

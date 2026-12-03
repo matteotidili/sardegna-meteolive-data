@@ -71,7 +71,7 @@ STOPS = {
 PHASE_RGB={1:(30,170,231),2:(245,245,255),3:(235,120,42),4:(197,74,174)}
 
 def _mask_grib_missing_values(values, missing_value):
-    """Mask the GRIB sentinel without discarding valid physical values such as Pa."""
+    """Mask the GRIB sentinel; pressure in Pa can exceed 9998."""
     result = np.asarray(values, dtype=np.float32).copy()
     result[~np.isfinite(result) | (result == np.float32(missing_value))] = np.nan
     return result
