@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
-from arome_parameters import PARAMETERS, Renderer, STOPS, palette_image
+from arome_parameters import PARAMETERS, Renderer, STOPS, palette_image, _mask_grib_missing_values
 from update_arome_hd import PALETTE
 
 
@@ -46,6 +46,13 @@ class AromeExtendedTests(unittest.TestCase):
                     self.assertEqual(image.mode, "RGBA")
                     if key in ("pressure_sfc", "rain_liquid_acc", "rain_1h"):
                         self.assertGreater(image.getpixel((1, 0))[3], 0, key)
+
+    def test_grib_missing_mask_preserves_pressure_in_pascals(self):
+        values = np.array([[98066.2, 9999.0, np.nan]], dtype=np.float32)
+        masked = _mask_grib_missing_values(values, 9999.0)
+        self.assertAlmostEqual(float(masked[0, 0]), 98066.2, places=1)
+        self.assertTrue(np.isnan(masked[0, 1]))
+        self.assertTrue(np.isnan(masked[0, 2]))
 
     def test_palette_marks_no_precipitation_transparent(self):
         p = palette_image(np.array([[0, 0.3, 4]], dtype=np.float32), "precip")

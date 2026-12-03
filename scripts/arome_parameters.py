@@ -70,6 +70,13 @@ STOPS = {
 }
 PHASE_RGB={1:(30,170,231),2:(245,245,255),3:(235,120,42),4:(197,74,174)}
 
+def _mask_grib_missing_values(values, missing_value):
+    """Mask the GRIB sentinel without discarding valid physical values such as Pa."""
+    result = np.asarray(values, dtype=np.float32).copy()
+    result[~np.isfinite(result) | (result == np.float32(missing_value))] = np.nan
+    return result
+
+
 def unpack(blob, pack, lead, win):
     keep={
         "SP1":{"2t","2r","10u","10v","max_10efg","max_10nfg"},
@@ -108,7 +115,7 @@ def unpack(blob, pack, lead, win):
                 if name in {"max_10efg","max_10nfg"} and (step!="max" or start!=lead-1):
                     raise RuntimeError(f"Bad gust period for {name}: {start}-{end}")
                 grid=np.asarray(codes_get_values(gid),dtype=np.float32).reshape(ny,nx)[r0:r1,c0:c1].copy()
-                grid[~np.isfinite(grid)|(grid>=9998)]=np.nan
+                grid=_mask_grib_missing_values(grid,codes_get(gid,"missingValue"))
                 values[name]=grid
             finally:codes_release(gid)
     required=keep[pack]|({"sim_refl"} if pack=="SP2" else {"sim_ir"} if pack=="SP3" else set())
