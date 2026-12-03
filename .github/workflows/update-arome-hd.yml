@@ -1,10 +1,14 @@
 name: Aggiorna AROME HD Mediterraneo occidentale H+51
 on:
   workflow_dispatch:
+    inputs:
+      run_time:
+        description: "Corsa AROME UTC individuata dal controllo, formato YYYY-MM-DDTHH:00:00Z"
+        required: false
+        type: string
   push:
     branches: [main]
     paths:
-      - 'scripts/update_arome_hd.py'
       # Palette o etichette aggiornate: rigenera i raster AROME con soglie e colori del manifest.
       - 'scripts/arome_parameters.py'
       - 'scripts/update_arome_wind_vectors.py'
@@ -13,7 +17,6 @@ on:
       - 'scripts/arome_numeric_release.py'
       - 'tests/test_arome_bundle.py'
       - 'tests/test_arome_numeric.py'
-      - '.github/workflows/update-arome-hd.yml'
 permissions:
   contents: write
 concurrency:
@@ -32,6 +35,8 @@ jobs:
       - name: Verifica sincronizzazione e pubblicazione AROME
         run: python3 -m unittest discover -s tests -p 'test_arome_*.py' -v
       - name: Scarica AROME HD H+51 e genera raster Mediterraneo occidentale
+        env:
+          AROME_RUN_TIME: ${{ github.event.inputs.run_time || '' }}
         run: python3 scripts/update_arome_hd.py
       - name: Pubblica asset numerici del run corrente
         env:

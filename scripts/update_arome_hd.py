@@ -178,8 +178,33 @@ def rgba_from_mm(data):
     alpha=np.where(valid,np.interp(v,[0.1,1,5,10,25,80],[110,155,185,210,225,235]),0).astype(np.uint8)
     return np.dstack((rgb,alpha))
 
+def parse_cycle(value):
+    """Parse an explicit UTC AROME run identifier and reject non-cycle timestamps."""
+    try:
+        candidate=dt.datetime.fromisoformat(value.strip().replace("Z","+00:00"))
+    except (AttributeError,ValueError) as exc:
+        raise ValueError("AROME_RUN_TIME deve essere una data ISO 8601 valida") from exc
+    if candidate.tzinfo is None:
+        raise ValueError("AROME_RUN_TIME deve includere il fuso orario UTC")
+    candidate=candidate.astimezone(dt.timezone.utc)
+    if candidate.minute or candidate.second or candidate.microsecond or candidate.hour%3:
+        raise ValueError("AROME_RUN_TIME deve identificare una corsa AROME (00Z, 03Z, ..., 21Z)")
+    return candidate
+
 def run():
-    cycle=latest_cycle()
+    requested=os.environ.get("AROME_RUN_TIME","").strip()
+    if requested:
+        cycle=parse_cycle(requested)
+        if META.exists():
+            published=json.loads(META.read_text(encoding="utf-8"))
+            current=dt.datetime.fromisoformat(str(published["run_time"]).replace("Z","+00:00")).astimezone(dt.timezone.utc)
+            if cycle<=current:
+                print("Corsa richiesta già pubblicata o superata; nessuna sovrascrittura:",iso(cycle),flush=True)
+                return
+        if not cycle_ready(cycle):
+            raise RuntimeError(f"La corsa AROME richiesta {iso(cycle)} non è completa in SP1/SP2/SP3")
+    else:
+        cycle=latest_cycle()
     if cycle is None:
         # Do not report a green workflow while the published manifest remains stale.
         # Keep the existing forecast intact; fail visibly so the next scheduled check retries.

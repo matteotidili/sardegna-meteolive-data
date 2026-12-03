@@ -101,9 +101,9 @@ def workflow_state(token: str) -> tuple[bool, bool]:
     return active, recent_failed
 
 
-def dispatch(token: str) -> None:
+def dispatch(token: str, candidate: dt.datetime) -> None:
     url = f"https://api.github.com/repos/{OWNER_REPO}/actions/workflows/{UPDATE_WORKFLOW}/dispatches"
-    body = json.dumps({"ref": "main"}).encode()
+    body = json.dumps({"ref": "main", "inputs": {"run_time": iso(candidate)}}).encode()
     request = urllib.request.Request(url, data=body, method="POST", headers={
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
@@ -149,7 +149,7 @@ def main() -> None:
     published_run = dt.datetime.fromisoformat(str(manifest["run_time"]).replace("Z", "+00:00"))
     active, recent_failed = workflow_state(token)
     run_once(dt.datetime.now(dt.timezone.utc), published_run, head_ok, active, recent_failed,
-             lambda _candidate: dispatch(token))
+             lambda candidate: dispatch(token, candidate))
 
 
 if __name__ == "__main__":

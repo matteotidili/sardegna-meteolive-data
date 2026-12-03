@@ -1,7 +1,7 @@
 import datetime as dt
 import unittest
 
-from scripts.check_arome_cycle import candidates, cycle_ready, iso, run_once
+from scripts.check_arome_cycle import candidates, cycle_ready, iso, run_once, dispatch
 
 
 UTC = dt.timezone.utc
@@ -54,6 +54,25 @@ class AromeWatchTests(unittest.TestCase):
             called = []
             self.assertIsNone(run_once(now, published, lambda *_: (True, None), active, failed, called.append))
             self.assertEqual(called, [])
+
+    def test_dispatch_includes_the_exact_selected_run(self):
+        import json
+        from unittest.mock import patch
+        candidate = dt.datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
+        requests = []
+        class Response:
+            status = 204
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+        def fake_urlopen(request, timeout):
+            requests.append((request, timeout))
+            return Response()
+        with patch("scripts.check_arome_cycle.urllib.request.urlopen", fake_urlopen):
+            dispatch("test-token", candidate)
+        request, timeout = requests[0]
+        self.assertEqual(json.loads(request.data), {
+            "ref": "main", "inputs": {"run_time": "2026-12-03T12:00:00Z"}
+        })
 
 
 if __name__ == "__main__":
