@@ -181,7 +181,9 @@ def rgba_from_mm(data):
 def run():
     cycle=latest_cycle()
     if cycle is None:
-        return
+        # Do not report a green workflow while the published manifest remains stale.
+        # Keep the existing forecast intact; fail visibly so the next scheduled check retries.
+        raise RuntimeError("Nessun run AROME completo disponibile in SP1/SP2/SP3; catalogo precedente mantenuto")
     print("Run disponibile:",iso(cycle),flush=True)
     if META.exists():
         try:
