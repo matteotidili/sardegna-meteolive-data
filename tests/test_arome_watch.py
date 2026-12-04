@@ -61,6 +61,18 @@ class AromeWatchTests(unittest.TestCase):
         self.assertEqual(found, dt.datetime(2026, 12, 3, 6, 0, tzinfo=UTC))
         self.assertEqual(dispatched, [found])
 
+    def test_dispatches_all_contiguous_available_leads_in_one_batch(self):
+        now = dt.datetime(2026, 12, 4, 13, 7, tzinfo=UTC)
+        published = dt.datetime(2026, 12, 4, 9, 0, tzinfo=UTC)
+        dispatched = []
+        def all_ready(url, check_size):
+            lead = int(url.split("__")[-2][:2])
+            return lead <= 18, None
+        found = run_once(now, published, all_ready, False, False,
+                         lambda candidate, through: dispatched.append((candidate, through)))
+        self.assertEqual(found, dt.datetime(2026, 12, 4, 12, 0, tzinfo=UTC))
+        self.assertEqual(dispatched, [(found, 18)])
+
     def test_partial_run_dispatches_again_only_when_a_new_contiguous_lead_exists(self):
         now = dt.datetime(2026, 12, 3, 13, 7, tzinfo=UTC)
         published = dt.datetime(2026, 12, 3, 9, 0, tzinfo=UTC)
