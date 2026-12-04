@@ -39,7 +39,7 @@ class AromeWatchTests(unittest.TestCase):
         candidate = dt.datetime(2026, 12, 3, 6, 0, tzinfo=UTC)
         leads, _ = available_leads(candidate, probe)
         self.assertEqual(leads, [1, 2])
-        self.assertEqual(len(seen), 7)  # all packs for H+1/H+2, then stop at SP1 H+3
+        self.assertEqual(len(seen), 9)  # all packs for H+1/H+2/H+3 are probed in parallel
 
     def test_head_ok_distinguishes_missing_grib_from_transient_http_error(self):
         import urllib.error
