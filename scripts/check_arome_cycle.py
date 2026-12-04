@@ -213,32 +213,32 @@ def run_once(now: dt.datetime, published_run: dt.datetime,
               f"HTTP200={ok_delta} HTTP404={missing_delta} errors={error_delta} "
               f"GRIB2_bytes={size_range} last_modified_headers={sum(v is not None for v in modified)}/{len(modified)}",
               flush=True)
+        if through == 51:
+            # Candidates are newest-first. The first cycle with every source
+            # package through H+51 is therefore the newest complete run; older
+            # candidates cannot improve the user-visible forecast.
+            print(f"AROME check: priorità alla corsa completa più recente {iso(candidate)}", flush=True)
+            trigger(candidate, through)
+            print(f"AROME check: workflow avviato per {iso(candidate)} fino a H+{through:02d}", flush=True)
+            return candidate
         observed.append((candidate, leads))
 
-    complete = [(candidate, leads) for candidate, leads in observed if len(leads) == 51]
-    if complete:
-        # candidates are newest-first; publish the latest full source run even
-        # when a later cycle has already started but is still partial.
-        selected, leads = complete[0]
-        print(f"AROME check: priorità alla corsa completa più recente {iso(selected)}", flush=True)
-    else:
-        partial = [(candidate, leads) for candidate, leads in observed if leads]
-        if not partial:
-            print(f"AROME check: nessuna nuova scadenza; completa pubblicata={iso(published_run)}", flush=True)
-            return None
-        # Without a complete candidate, finish the source cycle closest to H+51.
-        # On equal progress keep the currently staged run, then prefer newest.
-        selected, leads = max(
-            partial,
-            key=lambda item: (
-                len(item[1]),
-                item[0] == staging_run if staging_run is not None else False,
-                item[0],
-            ),
-        )
-        print(f"AROME check: nessuna corsa completa alla fonte; continuo {iso(selected)} "
-              f"da H+{leads[-1]:02d}", flush=True)
-
+    partial = [(candidate, leads) for candidate, leads in observed if leads]
+    if not partial:
+        print(f"AROME check: nessuna nuova scadenza; completa pubblicata={iso(published_run)}", flush=True)
+        return None
+    # Without a complete candidate, finish the source cycle closest to H+51.
+    # On equal progress keep the currently staged run, then prefer newest.
+    selected, leads = max(
+        partial,
+        key=lambda item: (
+            len(item[1]),
+            item[0] == staging_run if staging_run is not None else False,
+            item[0],
+        ),
+    )
+    print(f"AROME check: nessuna corsa completa alla fonte; continuo {iso(selected)} "
+          f"da H+{leads[-1]:02d}", flush=True)
     trigger(selected, leads[-1])
     print(f"AROME check: workflow avviato per {iso(selected)} fino a H+{leads[-1]:02d}", flush=True)
     return selected
