@@ -136,6 +136,15 @@ def cleanup() -> None:
             protected_tags = numeric_release_tags(json.loads(complete.stdout))
         except (json.JSONDecodeError, TypeError):
             print("AROME numerici: manifest completo non leggibile; nessuna release aggiuntiva protetta")
+    # Keep every immutable chunk still referenced by a resumable per-run staging
+    # manifest. The stage directory is committed with each atomic bundle update.
+    for stage_path in (ROOT / "staging").glob("*.json"):
+        try:
+            protected_tags.update(numeric_release_tags(json.loads(stage_path.read_text(encoding="utf-8"))))
+        except (OSError, json.JSONDecodeError, TypeError):
+            print("AROME numerici: staging non leggibile, release conservate senza pruning",
+                  stage_path.name, flush=True)
+            return
     result = gh("release", "list", "--limit", "100", "--json", "tagName", "-q", ".[].tagName", capture=True)
     tags = [line.strip() for line in result.stdout.splitlines() if line.strip().startswith(TAG_PREFIX)]
     for tag in releases_to_delete(tags, current_tag, protected_tags):
