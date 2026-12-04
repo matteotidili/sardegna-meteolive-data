@@ -103,9 +103,25 @@ class AromeWatchTests(unittest.TestCase):
             lead = int(url.split("__")[-2][:2])
             return "/2026-12-03T09:00:00Z/" in url and lead <= 3, None
         found = run_once(now, published, probe, False, False, lambda candidate, _through: dispatched.append(candidate),
-                         staging_run=staging)
+                         staging_run=staging, staging_leads=[1, 2])
         self.assertEqual(found, staging)
         self.assertEqual(dispatched, [staging])
+
+    def test_same_partial_cycle_is_not_dispatched_without_new_leads(self):
+        now = dt.datetime(2026, 12, 4, 13, 7, tzinfo=UTC)
+        published = dt.datetime(2026, 12, 4, 3, 0, tzinfo=UTC)
+        staging = dt.datetime(2026, 12, 4, 6, 0, tzinfo=UTC)
+        dispatched = []
+
+        def probe(url, check_size):
+            lead = int(url.split("__")[-2][:2])
+            return f"/{iso(staging)}/" in url and lead <= 24, None
+
+        found = run_once(now, published, probe, False, False,
+                         lambda candidate, through: dispatched.append((candidate, through)),
+                         staging_run=staging, staging_leads=list(range(1, 25)))
+        self.assertIsNone(found)
+        self.assertEqual(dispatched, [])
 
     def test_newer_cycle_precedes_resuming_an_older_partial_run(self):
         now = dt.datetime(2026, 12, 4, 8, 17, tzinfo=UTC)
