@@ -2,7 +2,7 @@ import datetime as dt
 import unittest
 from pathlib import Path
 
-from scripts.check_arome_cycle import available_leads, candidates, cycle_ready, iso, run_once, dispatch, workflow_state
+from scripts.check_arome_cycle import available_leads, candidates, cycle_ready, iso, run_once, dispatch, workflow_state, head_ok
 from scripts.arome_numeric_release import releases_to_delete, release_tag
 
 
@@ -40,6 +40,27 @@ class AromeWatchTests(unittest.TestCase):
         leads, _ = available_leads(candidate, probe)
         self.assertEqual(leads, [1, 2])
         self.assertEqual(len(seen), 7)  # all packs for H+1/H+2, then stop at SP1 H+3
+
+    def test_head_ok_distinguishes_missing_grib_from_transient_http_error(self):
+        import urllib.error
+        from unittest.mock import patch
+
+        url = "https://example.test/lead.grib2"
+        missing = urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        with patch("scripts.check_arome_cycle.urllib.request.urlopen", side_effect=missing):
+            self.assertEqual(head_ok(url, False), (False, None))
+
+        class Response:
+            status = 200
+            headers = {"Content-Length": "9000000", "Last-Modified": "Fri, 04 Dec 2026 12:00:00 GMT"}
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+
+        temporary = urllib.error.HTTPError(url, 503, "Service Unavailable", {}, None)
+        with patch("scripts.check_arome_cycle.urllib.request.urlopen", side_effect=[temporary, Response()]) as request, \\
+             patch("scripts.check_arome_cycle.time.sleep"):
+            self.assertEqual(head_ok(url, True), (True, Response.headers["Last-Modified"]))
+            self.assertEqual(request.call_count, 2)
 
     def test_incomplete_pack_stops_checks_and_does_not_dispatch(self):
         seen = []
