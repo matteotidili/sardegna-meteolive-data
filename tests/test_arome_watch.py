@@ -65,11 +65,27 @@ class AromeWatchTests(unittest.TestCase):
         published = dt.datetime(2026, 12, 3, 9, 0, tzinfo=UTC)
         dispatched = []
         def probe(url, check_size):
-            return "__03H__" in url, None
+            return "/2026-12-03T09:00:00Z/" in url and "__03H__" in url, None
         found = run_once(now, published, probe, False, False, lambda candidate, _through: dispatched.append(candidate),
                          published_leads=[1, 2], published_complete=False)
         self.assertEqual(found, published)
         self.assertEqual(dispatched, [published])
+
+    def test_newer_cycle_precedes_resuming_an_older_partial_run(self):
+        now = dt.datetime(2026, 12, 4, 8, 17, tzinfo=UTC)
+        published = dt.datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
+        dispatched = []
+        newest = "2026-12-04T06:00:00Z"
+
+        def probe(url, check_size):
+            return f"/{newest}/" in url, None
+
+        found = run_once(now, published, probe, False, False,
+                         lambda candidate, _through: dispatched.append(candidate),
+                         published_leads=[1, 2, 3, 4, 5, 6], published_complete=False)
+        expected = dt.datetime(2026, 12, 4, 6, 0, tzinfo=UTC)
+        self.assertEqual(found, expected)
+        self.assertEqual(dispatched, [expected])
 
     def test_active_or_recent_failed_workflow_never_dispatches_again(self):
         now = dt.datetime(2026, 12, 3, 13, 7, tzinfo=UTC)
