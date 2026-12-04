@@ -232,6 +232,26 @@ class AromeWatchTests(unittest.TestCase):
         self.assertIn("Aggiorna reti MeteoHub, Aeronautica Militare ed Ecowitt", workflow)
 
 
+    def test_successful_retry_clears_an_older_failed_attempt(self):
+        import json
+        from unittest.mock import patch
+
+        now = dt.datetime.now(UTC)
+        runs = [
+            {"id": 201, "status": "completed", "conclusion": "success",
+             "updated_at": (now - dt.timedelta(minutes=1)).isoformat()},
+            {"id": 200, "status": "completed", "conclusion": "failure",
+             "updated_at": (now - dt.timedelta(minutes=3)).isoformat()},
+        ]
+
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return json.dumps({"workflow_runs": runs}).encode()
+
+        with patch("scripts.check_arome_cycle.urllib.request.urlopen", return_value=Response()):
+            self.assertEqual(workflow_state("test-token"), (False, False))
+
     def test_post_publish_watcher_ignores_its_own_active_update_run(self):
         import json
         import os
