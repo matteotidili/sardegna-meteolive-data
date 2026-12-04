@@ -55,7 +55,7 @@ def write_json_atomic(path, payload):
     """Publish a validated forecast manifest without exposing a partial JSON file."""
     path=Path(path)
     temporary=path.with_suffix(path.suffix+".tmp")
-    temporary.write_text(json.dumps(payload,ensure_ascii=False,separators=(",",":"))+"\\n",encoding="utf-8")
+    temporary.write_text(json.dumps(payload,ensure_ascii=False,separators=(",",":")),encoding="utf-8")
     temporary.replace(path)
 
 def url_for(run, lead, pack="SP2"):
