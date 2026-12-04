@@ -180,7 +180,8 @@ def run_once(now: dt.datetime, published_run: dt.datetime,
              probe: Callable[[str, bool], tuple[bool, str | None]],
              active: bool, recent_failed: bool,
              trigger: Callable[[dt.datetime, int], None], published_leads: list[int] | None = None,
-             published_complete: bool = True, staging_run: dt.datetime | None = None) -> dt.datetime | None:
+             published_complete: bool = True, staging_run: dt.datetime | None = None,
+              staging_leads: list[int] | None = None) -> dt.datetime | None:
     """Find the newest complete source cycle before spending work on partials.
 
     published_run is always the last atomically published complete cycle. The
@@ -237,6 +238,10 @@ def run_once(now: dt.datetime, published_run: dt.datetime,
             item[0],
         ),
     )
+    if selected == staging_run and staging_leads and leads[-1] <= max(staging_leads):
+        print(f"AROME check: staging {iso(selected)} già acquisito fino a H+{max(staging_leads):02d}; "
+              f"nessuna nuova scadenza alla fonte", flush=True)
+        return None
     print(f"AROME check: nessuna corsa completa alla fonte; continuo {iso(selected)} "
           f"da H+{leads[-1]:02d}", flush=True)
     trigger(selected, leads[-1])
@@ -250,13 +255,15 @@ def main() -> None:
     complete_manifest = json.loads(COMPLETE_MANIFEST.read_text(encoding="utf-8"))
     published_run = dt.datetime.fromisoformat(str(complete_manifest["run_time"]).replace("Z", "+00:00"))
     staging_run = None
+    staging_leads: list[int] = []
     if MANIFEST.exists():
         staging_manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
         staging_run = dt.datetime.fromisoformat(str(staging_manifest["run_time"]).replace("Z", "+00:00"))
+        staging_leads = [int(value) for value in staging_manifest.get("available_leads", [])]
     active, recent_failed = workflow_state(token)
     run_once(dt.datetime.now(dt.timezone.utc), published_run, head_ok, active, recent_failed,
              lambda candidate, through: dispatch(token, candidate, through),
-             published_complete=True, staging_run=staging_run)
+             published_complete=True, staging_run=staging_run, staging_leads=staging_leads)
 
 
 if __name__ == "__main__":
