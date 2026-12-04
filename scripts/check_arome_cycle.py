@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import time
@@ -86,18 +87,23 @@ def available_leads(candidate: dt.datetime, probe: Callable[[str, bool], tuple[b
     """
     leads: list[int] = []
     last_modified: list[str | None] = []
-    for lead in range(start, maximum + 1):
-        lead_ready = True
-        for pack in ("SP1", "SP2", "SP3"):
-            ready, modified = probe(url_for(candidate, lead, pack), pack == "SP2")
-            last_modified.append(modified)
-            if not ready:
+    # The three source packs for a lead are independent. Probe them together to
+    # reduce the scan time while preserving strict contiguous-prefix semantics.
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for lead in range(start, maximum + 1):
+            packs = ("SP1", "SP2", "SP3")
+            futures = [
+                pool.submit(probe, url_for(candidate, lead, pack), pack == "SP2")
+                for pack in packs
+            ]
+            results = [future.result() for future in futures]
+            last_modified.extend(modified for _, modified in results)
+            failed = next((index for index, (ready, _) in enumerate(results) if not ready), None)
+            if failed is not None:
+                pack = packs[failed]
                 print(f"AROME non pronto: run={iso(candidate)} pack={pack} H+{lead:02d}", flush=True)
-                lead_ready = False
                 break
-        if not lead_ready:
-            break
-        leads.append(lead)
+            leads.append(lead)
     return leads, last_modified
 
 
