@@ -186,5 +186,13 @@ class AromeWatchTests(unittest.TestCase):
         )
 
 
+    def test_watcher_has_scheduler_and_completion_heartbeats(self):
+        workflow = Path(".github/workflows/check-arome-cycle.yml").read_text(encoding="utf-8")
+        self.assertIn("cron: '*/10 * * * *'", workflow)
+        self.assertIn("workflow_run:", workflow)
+        self.assertIn("Aggiorna progressivamente AROME HD Mediterraneo occidentale", workflow)
+        self.assertIn("Aggiorna reti MeteoHub, Aeronautica Militare ed Ecowitt", workflow)
+
+
 if __name__ == "__main__":
     unittest.main()

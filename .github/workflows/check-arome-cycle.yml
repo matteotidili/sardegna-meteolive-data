@@ -9,6 +9,12 @@ on:
       - '.github/workflows/check-arome-cycle.yml'
   schedule:
     - cron: '*/10 * * * *'
+  workflow_run:
+    workflows:
+      - Aggiorna progressivamente AROME HD Mediterraneo occidentale
+      - Aggiorna reti MeteoHub, Aeronautica Militare ed Ecowitt
+    types: [completed]
+    branches: [main]
 permissions:
   actions: write
   contents: read
