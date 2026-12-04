@@ -15,6 +15,7 @@ BASE = "https://meteofrance-pnt.s3.rbx.io.cloud.ovh.net"
 OWNER_REPO = "matteotidili/sardegna-meteolive-data"
 UPDATE_WORKFLOW = "update-arome-hd.yml"
 MANIFEST = Path("data/arome/forecast.json")
+COMPLETE_MANIFEST = Path("data/arome/forecast-complete.json")
 USER_AGENT = "SardegnaMeteoLive/1.0 availability-check"
 
 
@@ -134,48 +135,74 @@ def run_once(now: dt.datetime, published_run: dt.datetime,
              probe: Callable[[str, bool], tuple[bool, str | None]],
              active: bool, recent_failed: bool,
              trigger: Callable[[dt.datetime, int], None], published_leads: list[int] | None = None,
-             published_complete: bool = True) -> dt.datetime | None:
+             published_complete: bool = True, staging_run: dt.datetime | None = None) -> dt.datetime | None:
+    """Find the newest complete source cycle before spending work on partials.
+
+    published_run is always the last atomically published complete cycle. The
+    incremental forecast.json/staging run is deliberately not a lower bound:
+    it may be newer while an intermediate cycle is already complete at source.
+    """
     if active:
         print("AROME check: elaborazione full già in coda o in corso", flush=True)
         return None
     if recent_failed:
         print("AROME check: nuovo tentativo differito dopo errore recente", flush=True)
         return None
-    choices = list(candidates(now, published_run))
-    if not published_complete:
-        # A partial run must never starve a newer cycle. Probe newer cycles
-        # first; resume the currently published partial only when none of
-        # them has a contiguous, validated lead available.
-        choices.append(published_run)
-    for candidate in choices:
+
+    observed: list[tuple[dt.datetime, list[int]]] = []
+    for candidate in candidates(now, published_run):
         started = time.monotonic()
-        first = (max(published_leads or [0]) + 1) if candidate == published_run else 1
-        leads, modified = available_leads(candidate, probe, start=first, maximum=51)
-        ready = bool(leads)
+        leads, modified = available_leads(candidate, probe, start=1, maximum=51)
         elapsed = time.monotonic() - started
-        print(f"AROME check: run={iso(candidate)} available_through={leads[-1] if leads else 0} "
-              f"new_leads={len(leads)} probe_seconds={elapsed:.2f} "
+        through = leads[-1] if leads else 0
+        print(f"AROME check: run={iso(candidate)} source_through=H+{through:02d} "
+              f"complete={through == 51} probe_seconds={elapsed:.2f} "
               f"last_modified_headers={sum(v is not None for v in modified)}/{len(modified)}",
               flush=True)
-        if ready:
-            trigger(candidate, leads[-1])
-            print(f"AROME check: workflow avviato per {iso(candidate)} fino a H+{leads[-1]:02d}", flush=True)
-            return candidate
-    print(f"AROME check: nessuna nuova corsa completa; pubblicata={iso(published_run)}", flush=True)
-    return None
+        observed.append((candidate, leads))
 
+    complete = [(candidate, leads) for candidate, leads in observed if len(leads) == 51]
+    if complete:
+        # candidates are newest-first; publish the latest full source run even
+        # when a later cycle has already started but is still partial.
+        selected, leads = complete[0]
+        print(f"AROME check: priorità alla corsa completa più recente {iso(selected)}", flush=True)
+    else:
+        partial = [(candidate, leads) for candidate, leads in observed if leads]
+        if not partial:
+            print(f"AROME check: nessuna nuova scadenza; completa pubblicata={iso(published_run)}", flush=True)
+            return None
+        # Without a complete candidate, finish the source cycle closest to H+51.
+        # On equal progress keep the currently staged run, then prefer newest.
+        selected, leads = max(
+            partial,
+            key=lambda item: (
+                len(item[1]),
+                item[0] == staging_run if staging_run is not None else False,
+                item[0],
+            ),
+        )
+        print(f"AROME check: nessuna corsa completa alla fonte; continuo {iso(selected)} "
+              f"da H+{leads[-1]:02d}", flush=True)
+
+    trigger(selected, leads[-1])
+    print(f"AROME check: workflow avviato per {iso(selected)} fino a H+{leads[-1]:02d}", flush=True)
+    return selected
 
 def main() -> None:
     token = os.environ.get("GITHUB_TOKEN", "")
     if not token:
         raise RuntimeError("GITHUB_TOKEN mancante")
-    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
-    published_run = dt.datetime.fromisoformat(str(manifest["run_time"]).replace("Z", "+00:00"))
-    published_leads = [int(frame["lead_hours"]) for frame in manifest.get("frames", [])]
-    published_complete = manifest.get("publication_status") == "complete" or len(published_leads) >= 51
+    complete_manifest = json.loads(COMPLETE_MANIFEST.read_text(encoding="utf-8"))
+    published_run = dt.datetime.fromisoformat(str(complete_manifest["run_time"]).replace("Z", "+00:00"))
+    staging_run = None
+    if MANIFEST.exists():
+        staging_manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+        staging_run = dt.datetime.fromisoformat(str(staging_manifest["run_time"]).replace("Z", "+00:00"))
     active, recent_failed = workflow_state(token)
     run_once(dt.datetime.now(dt.timezone.utc), published_run, head_ok, active, recent_failed,
-             lambda candidate, through: dispatch(token, candidate, through), published_leads, published_complete)
+             lambda candidate, through: dispatch(token, candidate, through),
+             published_complete=True, staging_run=staging_run)
 
 
 if __name__ == "__main__":
