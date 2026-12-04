@@ -79,7 +79,8 @@ class AromeWatchTests(unittest.TestCase):
         staging = dt.datetime(2026, 12, 3, 9, 0, tzinfo=UTC)
         dispatched = []
         def probe(url, check_size):
-            return "/2026-12-03T09:00:00Z/" in url and "__03H__" in url, None
+            lead = int(url.split("__")[-2][:2])
+            return "/2026-12-03T09:00:00Z/" in url and lead <= 3, None
         found = run_once(now, published, probe, False, False, lambda candidate, _through: dispatched.append(candidate),
                          staging_run=staging)
         self.assertEqual(found, staging)
