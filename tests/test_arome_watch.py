@@ -57,9 +57,9 @@ class AromeWatchTests(unittest.TestCase):
             def __exit__(self, *args): return False
 
         temporary = urllib.error.HTTPError(url, 503, "Service Unavailable", {}, None)
-        with patch("scripts.check_arome_cycle.urllib.request.urlopen", side_effect=[temporary, Response()]) as request, \\
-             patch("scripts.check_arome_cycle.time.sleep"):
-            self.assertEqual(head_ok(url, True), (True, Response.headers["Last-Modified"]))
+        with patch("scripts.check_arome_cycle.urllib.request.urlopen", side_effect=[temporary, Response()]) as request:
+            with patch("scripts.check_arome_cycle.time.sleep"):
+                self.assertEqual(head_ok(url, True), (True, Response.headers["Last-Modified"]))
             self.assertEqual(request.call_count, 2)
 
     def test_incomplete_pack_stops_checks_and_does_not_dispatch(self):
