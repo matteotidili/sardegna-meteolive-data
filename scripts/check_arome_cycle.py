@@ -17,6 +17,7 @@ OWNER_REPO = "matteotidili/sardegna-meteolive-data"
 UPDATE_WORKFLOW = "update-arome-hd.yml"
 MANIFEST = Path("data/arome/forecast.json")
 COMPLETE_MANIFEST = Path("data/arome/forecast-complete.json")
+STAGING_DIR = Path("data/arome/staging")
 USER_AGENT = "SardegnaMeteoLive/1.0 availability-check"
 SOURCE_STATS = {"http_200": 0, "http_404": 0, "http_error": 0, "transient_error": 0, "sizes": []}
 
@@ -181,7 +182,8 @@ def run_once(now: dt.datetime, published_run: dt.datetime,
              active: bool, recent_failed: bool,
              trigger: Callable[[dt.datetime, int], None], published_leads: list[int] | None = None,
              published_complete: bool = True, staging_run: dt.datetime | None = None,
-              staging_leads: list[int] | None = None) -> dt.datetime | None:
+              staging_leads: list[int] | None = None,
+              staging_progress: dict[dt.datetime, list[int]] | None = None) -> dt.datetime | None:
     """Find the newest complete source cycle before spending work on partials.
 
     published_run is always the last atomically published complete cycle. The
@@ -238,8 +240,11 @@ def run_once(now: dt.datetime, published_run: dt.datetime,
             item[0],
         ),
     )
-    if selected == staging_run and staging_leads and leads[-1] <= max(staging_leads):
-        print(f"AROME check: staging {iso(selected)} già acquisito fino a H+{max(staging_leads):02d}; "
+    already_staged = (staging_progress or {}).get(selected, [])
+    if not already_staged and selected == staging_run:
+        already_staged = staging_leads or []
+    if already_staged and leads[-1] <= max(already_staged):
+        print(f"AROME check: staging {iso(selected)} già acquisito fino a H+{max(already_staged):02d}; "
               f"nessuna nuova scadenza alla fonte", flush=True)
         return None
     print(f"AROME check: nessuna corsa completa alla fonte; continuo {iso(selected)} "
@@ -260,10 +265,22 @@ def main() -> None:
         staging_manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
         staging_run = dt.datetime.fromisoformat(str(staging_manifest["run_time"]).replace("Z", "+00:00"))
         staging_leads = [int(value) for value in staging_manifest.get("available_leads", [])]
+    staging_progress: dict[dt.datetime, list[int]] = {}
+    if STAGING_DIR.exists():
+        for path in STAGING_DIR.glob("*.json"):
+            try:
+                staged = json.loads(path.read_text(encoding="utf-8"))
+                staged_run = dt.datetime.fromisoformat(str(staged["run_time"]).replace("Z", "+00:00"))
+                staging_progress[staged_run] = [
+                    int(value) for value in staged.get("available_leads", [])
+                ]
+            except (OSError, ValueError, KeyError, TypeError):
+                print(f"AROME staging ignorato: metadati non validi {path}", flush=True)
     active, recent_failed = workflow_state(token)
     run_once(dt.datetime.now(dt.timezone.utc), published_run, head_ok, active, recent_failed,
              lambda candidate, through: dispatch(token, candidate, through),
-             published_complete=True, staging_run=staging_run, staging_leads=staging_leads)
+             published_complete=True, staging_run=staging_run, staging_leads=staging_leads,
+             staging_progress=staging_progress)
 
 
 if __name__ == "__main__":
