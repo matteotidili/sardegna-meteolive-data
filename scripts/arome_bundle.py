@@ -136,9 +136,18 @@ def publish(mode="full", root=Path(".")):
         git(root, "fetch", "origin", "main")
         remote = json.loads(git(root, "show", "origin/main:" + FORECAST,
                                 capture_output=True).stdout)
-        if not candidate_is_current(candidate, remote.get("run_time"), mode):
+        reference = remote.get("run_time")
+        if mode == "full":
+            complete_remote = git(root, "show", "origin/main:data/arome/forecast-complete.json",
+                                  check=False, capture_output=True)
+            if complete_remote.returncode == 0:
+                try:
+                    reference = json.loads(complete_remote.stdout).get("run_time") or reference
+                except json.JSONDecodeError:
+                    pass
+        if not candidate_is_current(candidate, reference, mode):
             print("AROME: previsione remota cambiata, non pubblico la candidata", candidate,
-                  "sulla corsa", remote.get("run_time"), flush=True)
+                  "sulla corsa completa", reference, flush=True)
             return False
         rebased = git(root, "rebase", "origin/main", check=False)
         if rebased.returncode:
