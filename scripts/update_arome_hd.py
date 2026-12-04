@@ -240,10 +240,20 @@ def run():
             raise RuntimeError(f"La corsa AROME richiesta {iso(cycle)} non ha H+1 completo in SP1/SP2/SP3")
     else:
         cycle=latest_cycle()
-        run_id=iso(cycle).replace("-","").replace(":","Z") if cycle else ""
+        run_id=iso(cycle).replace("-","").replace(":","").replace("Z","Z") if cycle else ""
         stage_path=STAGING/f"{run_id}.json" if run_id else None
+        if cycle and current_manifest and current_manifest.get("publication_status")=="partial":
+            current_id=str(current_manifest.get("run_time","")).replace("-","").replace(":","").replace("Z","Z")
+            current_stage=STAGING/f"{current_id}.json"
+            if current_manifest.get("run_time")!=iso(cycle) and not current_stage.exists():
+                STAGING.mkdir(parents=True,exist_ok=True)
+                write_json_atomic(current_stage,current_manifest)
         if stage_path and stage_path.exists():
             existing=json.loads(stage_path.read_text(encoding="utf-8"))
+        elif cycle and current_manifest.get("run_time")==iso(cycle):
+            existing=current_manifest
+        elif cycle and complete_manifest.get("run_time")==iso(cycle):
+            existing=complete_manifest
     if cycle is None:
         # Do not report a green workflow while the published manifest remains stale.
         # Keep the existing forecast intact; fail visibly so the next scheduled check retries.
