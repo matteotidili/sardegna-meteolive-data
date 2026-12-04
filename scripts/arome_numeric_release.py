@@ -82,15 +82,34 @@ def publish() -> bool:
     return True
 
 
-def releases_to_delete(tags: list[str], current_tag: str) -> list[str]:
-    """Keep all immutable chunks for the newest two forecast runs."""
+def numeric_release_tags(manifest: dict) -> set[str]:
+    """Return immutable release tags referenced by a numeric manifest."""
+    tags: set[str] = set()
+    for field in (manifest.get("numeric_fields") or {}).values():
+        if not isinstance(field, dict):
+            continue
+        urls = [field.get("url"), field.get("index_url")]
+        urls.extend(url for shard in field.get("shards", []) if isinstance(shard, dict)
+                    for url in (shard.get("url"), shard.get("index_url")))
+        for url in urls:
+            if not isinstance(url, str):
+                continue
+            match = re.search(r"/releases/download/(arome-numeric-[^/]+)/", url)
+            if match:
+                tags.add(match.group(1))
+    return tags
+
+
+def releases_to_delete(tags: list[str], current_tag: str,
+                       protected_tags: set[str] | None = None) -> list[str]:
+    """Keep newest two runs and any chunks backing the last complete forecast."""
     numeric = [tag for tag in tags if tag.startswith(TAG_PREFIX)]
     identities = {tag: _release_identity(tag) for tag in numeric}
     groups: dict[str, list[str]] = {}
     for tag, identity in identities.items():
         if identity:
             groups.setdefault(identity[0], []).append(tag)
-    keep: set[str] = set()
+    keep: set[str] = set(protected_tags or ())
     current_identity = _release_identity(current_tag)
     current_run = current_identity[0] if current_identity else None
     ordered = sorted(groups, reverse=True)
@@ -105,11 +124,21 @@ def cleanup() -> None:
     result = subprocess.run(["git", "show", "origin/main:data/arome/forecast.json"],
                             check=True, text=True, capture_output=True)
     manifest = json.loads(result.stdout)
-    run_id = str(manifest["run_time"]).replace("-", "").replace(":", "").replace("Z", "Z")
     current_tag = release_tag(manifest["run_time"], manifest.get("numeric_revision", 1))
+    # The user-selectable complete forecast can be older than the two most
+    # recent partial cycles. Its immutable numeric assets remain necessary for
+    # point queries, so protect the exact Release shards referenced by it.
+    complete = subprocess.run(["git", "show", "origin/main:data/arome/forecast-complete.json"],
+                              check=False, text=True, capture_output=True)
+    protected_tags = set()
+    if complete.returncode == 0:
+        try:
+            protected_tags = numeric_release_tags(json.loads(complete.stdout))
+        except (json.JSONDecodeError, TypeError):
+            print("AROME numerici: manifest completo non leggibile; nessuna release aggiuntiva protetta")
     result = gh("release", "list", "--limit", "100", "--json", "tagName", "-q", ".[].tagName", capture=True)
     tags = [line.strip() for line in result.stdout.splitlines() if line.strip().startswith(TAG_PREFIX)]
-    for tag in releases_to_delete(tags, current_tag):
+    for tag in releases_to_delete(tags, current_tag, protected_tags):
         gh("release", "delete", tag, "--yes")
         print("AROME numerici: rimossa release oltre la finestra di conservazione", tag)
     print("AROME numerici: release sincronizzata con la corsa", manifest["run_time"])

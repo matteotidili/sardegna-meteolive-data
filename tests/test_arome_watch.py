@@ -165,6 +165,26 @@ class AromeWatchTests(unittest.TestCase):
         ]
         self.assertEqual(releases_to_delete(tags, "arome-numeric-20261203T120000Z"), tags[:1])
 
+    def test_numeric_release_cleanup_preserves_shards_referenced_by_complete_fallback(self):
+        from scripts.arome_numeric_release import numeric_release_tags
+        current = "arome-numeric-20261204T030000Z-h01-03"
+        prior_partial = "arome-numeric-20261203T120000Z-h01-03"
+        complete = "arome-numeric-20261203T090000Z-r2"
+        obsolete = "arome-numeric-20261203T060000Z-h01-03"
+        manifest = {"numeric_fields": {
+            "t2m": {"shards": [{
+                "url": f"https://github.com/x/releases/download/{complete}/t2m.pack",
+                "index_url": f"https://github.com/x/releases/download/{complete}/t2m.index.json",
+            }]},
+            "wind10": {"url": f"https://github.com/x/releases/download/{complete}/wind.pack"},
+        }}
+        self.assertEqual(numeric_release_tags(manifest), {complete})
+        tags = [current, prior_partial, complete, obsolete]
+        self.assertEqual(
+            releases_to_delete(tags, current, numeric_release_tags(manifest)),
+            [obsolete],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
