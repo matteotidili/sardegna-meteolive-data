@@ -127,9 +127,10 @@ def workflow_state(token: str) -> tuple[bool, bool]:
             continue
         if run.get("status") != "completed":
             continue
-        stamp = dt.datetime.fromisoformat(
-            str(run.get("updated_at") or run["created_at"]).replace("Z", "+00:00")
-        )
+        stamp_value = run.get("updated_at") or run.get("created_at")
+        if not stamp_value:
+            continue
+        stamp = dt.datetime.fromisoformat(str(stamp_value).replace("Z", "+00:00"))
         if run.get("conclusion") in {"failure", "timed_out"}:
             latest_failed = max(latest_failed or stamp, stamp)
         elif run.get("conclusion") == "success":
