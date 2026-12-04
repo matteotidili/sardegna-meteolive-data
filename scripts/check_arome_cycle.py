@@ -137,7 +137,10 @@ def run_once(now: dt.datetime, published_run: dt.datetime,
         return None
     choices = list(candidates(now, published_run))
     if not published_complete:
-        choices.insert(0, published_run)
+        # A partial run must never starve a newer cycle. Probe newer cycles
+        # first; resume the currently published partial only when none of
+        # them has a contiguous, validated lead available.
+        choices.append(published_run)
     for candidate in choices:
         started = time.monotonic()
         first = (max(published_leads or [0]) + 1) if candidate == published_run else 1
