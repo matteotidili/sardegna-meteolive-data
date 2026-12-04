@@ -17,6 +17,7 @@ UPDATE_WORKFLOW = "update-arome-hd.yml"
 MANIFEST = Path("data/arome/forecast.json")
 COMPLETE_MANIFEST = Path("data/arome/forecast-complete.json")
 USER_AGENT = "SardegnaMeteoLive/1.0 availability-check"
+SOURCE_STATS = {"http_200": 0, "http_404": 0, "http_error": 0, "transient_error": 0, "sizes": []}
 
 
 def iso(value: dt.datetime) -> str:
@@ -47,25 +48,31 @@ def head_ok(url: str, check_size: bool) -> tuple[bool, str | None]:
             with urllib.request.urlopen(request, timeout=12) as response:
                 size = int(response.headers.get("Content-Length", "0"))
                 if response.status != 200:
+                    SOURCE_STATS["http_error"] += 1
                     print(f"AROME fonte: HTTP {response.status} bytes={size} {url}", flush=True)
                     return False, response.headers.get("Last-Modified")
+                SOURCE_STATS["http_200"] += 1
+                SOURCE_STATS["sizes"].append(size)
                 valid_size = (8_000_000 < size < 65_000_000) if check_size else (size == 0 or 100_000 < size < 65_000_000)
                 if not valid_size:
                     print(f"AROME fonte: HTTP 200 dimensione GRIB2 non valida bytes={size} {url}", flush=True)
                 return valid_size, response.headers.get("Last-Modified")
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
+                SOURCE_STATS["http_404"] += 1
                 print(f"AROME fonte: GRIB2 assente HTTP 404 {url}", flush=True)
                 return False, None
             if exc.code in {408, 425, 429, 500, 502, 503, 504} and attempt < 2:
                 time.sleep(0.5 * (2 ** attempt))
                 continue
+            SOURCE_STATS["http_error"] += 1
             print(f"AROME fonte: errore HTTP {exc.code} dopo {attempt + 1} tentativi {url}", flush=True)
             return False, None
         except (TimeoutError, urllib.error.URLError, OSError, ValueError) as exc:
             if attempt < 2:
                 time.sleep(0.5 * (2 ** attempt))
                 continue
+            SOURCE_STATS["transient_error"] += 1
             print(f"AROME fonte: errore temporaneo {type(exc).__name__} dopo 3 tentativi {url}", flush=True)
             return False, None
     return False, None
@@ -183,13 +190,22 @@ def run_once(now: dt.datetime, published_run: dt.datetime,
 
     observed: list[tuple[dt.datetime, list[int]]] = []
     for candidate in candidates(now, published_run):
+        stats_before = {key: (len(value) if key == "sizes" else value)
+                        for key, value in SOURCE_STATS.items()}
         started = time.monotonic()
         leads, modified = available_leads(candidate, probe, start=1, maximum=51)
         elapsed = time.monotonic() - started
         through = leads[-1] if leads else 0
+        sizes = SOURCE_STATS["sizes"][stats_before["sizes"]:]
+        ok_delta = SOURCE_STATS["http_200"] - stats_before["http_200"]
+        missing_delta = SOURCE_STATS["http_404"] - stats_before["http_404"]
+        error_delta = (SOURCE_STATS["http_error"] - stats_before["http_error"]
+                       + SOURCE_STATS["transient_error"] - stats_before["transient_error"])
+        size_range = f"{min(sizes)}-{max(sizes)}" if sizes else "n/d"
         print(f"AROME check: run={iso(candidate)} source_through=H+{through:02d} "
               f"complete={through == 51} probe_seconds={elapsed:.2f} "
-              f"last_modified_headers={sum(v is not None for v in modified)}/{len(modified)}",
+              f"HTTP200={ok_delta} HTTP404={missing_delta} errors={error_delta} "
+              f"GRIB2_bytes={size_range} last_modified_headers={sum(v is not None for v in modified)}/{len(modified)}",
               flush=True)
         observed.append((candidate, leads))
 
