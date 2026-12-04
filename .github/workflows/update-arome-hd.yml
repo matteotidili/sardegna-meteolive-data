@@ -23,6 +23,7 @@ on:
       - 'tests/test_arome_bundle.py'
       - 'tests/test_arome_numeric.py'
 permissions:
+  actions: write
   contents: write
 concurrency:
   group: ar0me-hd-sardegna
@@ -128,3 +129,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/arome-state
           key: arome-state-v2-${{ github.event.inputs.run_time }}-${{ github.run_id }}
+      - name: Riattiva il watcher dopo la pubblicazione
+        if: success()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/check_arome_cycle.py

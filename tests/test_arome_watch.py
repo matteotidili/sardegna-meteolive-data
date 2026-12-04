@@ -2,7 +2,7 @@ import datetime as dt
 import unittest
 from pathlib import Path
 
-from scripts.check_arome_cycle import available_leads, candidates, cycle_ready, iso, run_once, dispatch
+from scripts.check_arome_cycle import available_leads, candidates, cycle_ready, iso, run_once, dispatch, workflow_state
 from scripts.arome_numeric_release import releases_to_delete, release_tag
 
 
@@ -193,6 +193,25 @@ class AromeWatchTests(unittest.TestCase):
         self.assertIn("workflow_run:", workflow)
         self.assertIn("Aggiorna progressivamente AROME HD Mediterraneo occidentale", workflow)
         self.assertIn("Aggiorna reti MeteoHub, Aeronautica Militare ed Ecowitt", workflow)
+
+
+    def test_post_publish_watcher_ignores_its_own_active_update_run(self):
+        import json
+        import os
+        from unittest.mock import patch
+
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self):
+                return json.dumps({"workflow_runs": [
+                    {"id": 101, "status": "in_progress"},
+                    {"id": 100, "status": "completed", "conclusion": "success"},
+                ]}).encode()
+
+        with patch.dict(os.environ, {"GITHUB_RUN_ID": "101"}), \
+             patch("scripts.check_arome_cycle.urllib.request.urlopen", return_value=Response()):
+            self.assertEqual(workflow_state("test-token"), (False, False))
 
 
 if __name__ == "__main__":

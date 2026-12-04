@@ -96,7 +96,13 @@ def workflow_state(token: str) -> tuple[bool, bool]:
     now = dt.datetime.now(dt.timezone.utc)
     active = False
     recent_failed = False
+    current_run_id = os.environ.get("GITHUB_RUN_ID", "")
     for run in runs.get("workflow_runs", []):
+        # The updater may run this watcher after publication to enqueue the
+        # next incremental batch. Do not treat that same updater run as a
+        # competing active run.
+        if current_run_id and str(run.get("id", "")) == current_run_id:
+            continue
         if run.get("status") in {"queued", "in_progress", "waiting", "requested"}:
             active = True
         if run.get("status") == "completed" and run.get("conclusion") in {"failure", "timed_out"}:
