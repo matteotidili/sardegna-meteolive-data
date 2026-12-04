@@ -141,11 +141,12 @@ class PublicationTests(unittest.TestCase):
         (path / "forecast.json").write_text(json.dumps({"run_time": CYCLE, "frames": [], "parameters": {}}))
         (path / "wind_vectors.json").write_text(json.dumps({"frames": []}))
         calls = []
-        remote_cycles = iter([CYCLE, "2026-11-11T06:00:00Z"])
+        complete_cycles = iter([CYCLE, "2026-11-11T06:00:00Z"])
         def git(root, *args, check=True, capture_output=False):
             calls.append(args)
             if args[0] == "show":
-                return subprocess.CompletedProcess(args, 0, json.dumps({"run_time": next(remote_cycles)}))
+                run_time = next(complete_cycles) if "forecast-complete.json" in args[1] else CYCLE
+                return subprocess.CompletedProcess(args, 0, json.dumps({"run_time": run_time}))
             code = 1 if args[0] in ("diff", "push") else 0
             return subprocess.CompletedProcess(args, code)
         with patch.object(BUNDLE, "validate_bundle", return_value=CYCLE), \
