@@ -113,6 +113,9 @@ def publish(mode="full", root=Path(".")):
         if (root/"data/arome/forecast-complete.json").is_file():
             files.append("data/arome/forecast-complete.json")
         files += [str(frame["image"]) for frame in forecast.get("frames",[]) if frame.get("image")]
+        staging_dir=root/"data/arome/staging"
+        if staging_dir.is_dir():
+            files.append("data/arome/staging")
         template=str(forecast.get("product_path_template",""))
         for parameter in forecast.get("parameters",{}):
             for frame in forecast.get("frames",[]):
