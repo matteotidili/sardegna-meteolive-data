@@ -100,6 +100,29 @@ class AromeWatchTests(unittest.TestCase):
         self.assertEqual(found, expected)
         self.assertEqual(dispatched, [expected])
 
+    def test_newest_complete_cycle_wins_over_newer_partial_staging_cycle(self):
+        now = dt.datetime(2026, 12, 4, 7, 0, tzinfo=UTC)
+        latest_complete = dt.datetime(2026, 12, 3, 9, 0, tzinfo=UTC)
+        staging = dt.datetime(2026, 12, 4, 6, 0, tzinfo=UTC)
+        older_ready = dt.datetime(2026, 12, 4, 3, 0, tzinfo=UTC)
+        dispatched = []
+
+        def probe(url, check_size):
+            lead = int(url.split("__")[-2][:2])
+            if f"/{iso(staging)}/" in url:
+                return lead <= 12, "Fri, 04 Dec 2026 06:00:00 GMT"
+            if f"/{iso(older_ready)}/" in url:
+                return True, "Fri, 04 Dec 2026 03:00:00 GMT"
+            return False, None
+
+        found = run_once(
+            now, latest_complete, probe, False, False,
+            lambda candidate, through: dispatched.append((candidate, through)),
+            staging_run=staging,
+        )
+        self.assertEqual(found, older_ready)
+        self.assertEqual(dispatched, [(older_ready, 51)])
+
     def test_active_or_recent_failed_workflow_never_dispatches_again(self):
         now = dt.datetime(2026, 12, 3, 13, 7, tzinfo=UTC)
         published = dt.datetime(2026, 12, 3, 3, 0, tzinfo=UTC)
