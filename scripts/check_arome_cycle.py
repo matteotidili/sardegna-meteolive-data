@@ -150,7 +150,7 @@ def run_once(now: dt.datetime, published_run: dt.datetime,
     for candidate in choices:
         started = time.monotonic()
         first = (max(published_leads or [0]) + 1) if candidate == published_run else 1
-        leads, modified = available_leads(candidate, probe, start=first, maximum=min(51, first + 2))
+        leads, modified = available_leads(candidate, probe, start=first, maximum=51)
         ready = bool(leads)
         elapsed = time.monotonic() - started
         print(f"AROME check: run={iso(candidate)} available_through={leads[-1] if leads else 0} "
