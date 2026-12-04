@@ -96,7 +96,8 @@ def workflow_state(token: str) -> tuple[bool, bool]:
         runs = json.loads(response.read())
     now = dt.datetime.now(dt.timezone.utc)
     active = False
-    recent_failed = False
+    latest_failed: dt.datetime | None = None
+    latest_success: dt.datetime | None = None
     current_run_id = os.environ.get("GITHUB_RUN_ID", "")
     for run in runs.get("workflow_runs", []):
         # The updater may run this watcher after publication to enqueue the
@@ -106,10 +107,23 @@ def workflow_state(token: str) -> tuple[bool, bool]:
             continue
         if run.get("status") in {"queued", "in_progress", "waiting", "requested"}:
             active = True
-        if run.get("status") == "completed" and run.get("conclusion") in {"failure", "timed_out"}:
-            created = dt.datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
-            if now - created < dt.timedelta(minutes=30):
-                recent_failed = True
+            continue
+        if run.get("status") != "completed":
+            continue
+        stamp = dt.datetime.fromisoformat(
+            str(run.get("updated_at") or run["created_at"]).replace("Z", "+00:00")
+        )
+        if run.get("conclusion") in {"failure", "timed_out"}:
+            latest_failed = max(latest_failed or stamp, stamp)
+        elif run.get("conclusion") == "success":
+            latest_success = max(latest_success or stamp, stamp)
+    # A failed attempt is retried only when it is still the newest outcome.
+    # Older failures from fixed code must not block a healthy pipeline for 30 min.
+    recent_failed = bool(
+        latest_failed
+        and (latest_success is None or latest_failed > latest_success)
+        and now - latest_failed < dt.timedelta(minutes=10)
+    )
     return active, recent_failed
 
 
