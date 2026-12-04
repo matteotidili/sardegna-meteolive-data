@@ -30,6 +30,8 @@ from arome_numeric import ENCODINGS as NUMERIC_ENCODINGS, NumericRunWriter
 BASE = "https://meteofrance-pnt.s3.rbx.io.cloud.ovh.net"
 OUT = Path("data/arome")
 META = OUT / "forecast.json"
+COMPLETE_META = OUT / "forecast-complete.json"
+STAGING = OUT / "staging"
 SOURCE = "https://www.data.gouv.fr/datasets/paquets-arome-resolution-0-01deg"
 # Porzione centro-meridionale del dominio ufficiale EURW1S100.
 # 37,5°N è il limite SUD ufficiale: non estendere l'immagine su Algeria/Tunisia.
@@ -199,19 +201,49 @@ def parse_cycle(value):
 def run():
     requested=os.environ.get("AROME_RUN_TIME","").strip()
     existing={}
+    current_manifest={}
+    complete_manifest={}
+    if META.exists():
+        current_manifest=json.loads(META.read_text(encoding="utf-8"))
+    if COMPLETE_META.exists():
+        complete_manifest=json.loads(COMPLETE_META.read_text(encoding="utf-8"))
+
     if requested:
         cycle=parse_cycle(requested)
-        if META.exists():
-            published=json.loads(META.read_text(encoding="utf-8"))
-            current=dt.datetime.fromisoformat(str(published["run_time"]).replace("Z","+00:00")).astimezone(dt.timezone.utc)
-            if cycle<current:
-                print("Corsa richiesta superata; nessuna sovrascrittura:",iso(cycle),flush=True)
+        if complete_manifest:
+            complete_time=dt.datetime.fromisoformat(str(complete_manifest["run_time"]).replace("Z","+00:00")).astimezone(dt.timezone.utc)
+            if cycle<complete_time:
+                print("Corsa richiesta precedente all'ultima completa; nessuna sovrascrittura:",iso(cycle),flush=True)
                 return
-            if cycle==current: existing=published
+
+        run_id=iso(cycle).replace("-","").replace(":","").replace("Z","Z")
+        STAGING.mkdir(parents=True,exist_ok=True)
+        stage_path=STAGING/f"{run_id}.json"
+
+        # Preserve whichever partial manifest is currently in forecast.json
+        # before selecting a different cycle. Progress and numeric shards stay
+        # addressable per run instead of being lost when a newer cycle appears.
+        if current_manifest and current_manifest.get("publication_status")=="partial":
+            current_id=str(current_manifest.get("run_time","")).replace("-","").replace(":","").replace("Z","Z")
+            current_stage=STAGING/f"{current_id}.json"
+            if current_manifest.get("run_time")!=iso(cycle) and not current_stage.exists():
+                write_json_atomic(current_stage,current_manifest)
+
+        if current_manifest.get("run_time")==iso(cycle):
+            existing=current_manifest
+        elif stage_path.exists():
+            existing=json.loads(stage_path.read_text(encoding="utf-8"))
+        elif complete_manifest.get("run_time")==iso(cycle):
+            existing=complete_manifest
+
         if not cycle_ready(cycle):
             raise RuntimeError(f"La corsa AROME richiesta {iso(cycle)} non ha H+1 completo in SP1/SP2/SP3")
     else:
         cycle=latest_cycle()
+        run_id=iso(cycle).replace("-","").replace(":","Z") if cycle else ""
+        stage_path=STAGING/f"{run_id}.json" if run_id else None
+        if stage_path and stage_path.exists():
+            existing=json.loads(stage_path.read_text(encoding="utf-8"))
     if cycle is None:
         # Do not report a green workflow while the published manifest remains stale.
         # Keep the existing forecast intact; fail visibly so the next scheduled check retries.
@@ -382,11 +414,15 @@ def run():
         "bounds":bounds,
         "frames":all_frames,
     }
-    temporary=META.with_suffix(".json.tmp")
-    temporary.write_text(json.dumps(meta,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
-    temporary.replace(META)
+    write_json_atomic(META,meta)
+    STAGING.mkdir(parents=True,exist_ok=True)
+    stage_path=STAGING/f"{run_id}.json"
     if complete:
-        write_json_atomic(OUT/"forecast-complete.json",meta)
+        write_json_atomic(COMPLETE_META,meta)
+        if stage_path.exists():
+            stage_path.unlink()
+    else:
+        write_json_atomic(stage_path,meta)
     print("JSON aggiornato:",META,len(all_frames),"/",MAX_LEAD,"frame; stato",meta["publication_status"],flush=True)
 
 if __name__=="__main__":
