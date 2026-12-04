@@ -42,16 +42,33 @@ def candidates(now: dt.datetime, published_run: dt.datetime):
 
 def head_ok(url: str, check_size: bool) -> tuple[bool, str | None]:
     request = urllib.request.Request(url, method="HEAD", headers={"User-Agent": USER_AGENT})
-    try:
-        with urllib.request.urlopen(request, timeout=12) as response:
-            size = int(response.headers.get("Content-Length", "0"))
-            if response.status != 200:
-                return False, response.headers.get("Last-Modified")
-            valid_size = (8_000_000 < size < 65_000_000) if check_size else (size == 0 or 100_000 < size < 65_000_000)
-            return valid_size, response.headers.get("Last-Modified")
-    except (urllib.error.HTTPError, TimeoutError, OSError, ValueError):
-        return False, None
-
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=12) as response:
+                size = int(response.headers.get("Content-Length", "0"))
+                if response.status != 200:
+                    print(f"AROME fonte: HTTP {response.status} bytes={size} {url}", flush=True)
+                    return False, response.headers.get("Last-Modified")
+                valid_size = (8_000_000 < size < 65_000_000) if check_size else (size == 0 or 100_000 < size < 65_000_000)
+                if not valid_size:
+                    print(f"AROME fonte: HTTP 200 dimensione GRIB2 non valida bytes={size} {url}", flush=True)
+                return valid_size, response.headers.get("Last-Modified")
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                print(f"AROME fonte: GRIB2 assente HTTP 404 {url}", flush=True)
+                return False, None
+            if exc.code in {408, 425, 429, 500, 502, 503, 504} and attempt < 2:
+                time.sleep(0.5 * (2 ** attempt))
+                continue
+            print(f"AROME fonte: errore HTTP {exc.code} dopo {attempt + 1} tentativi {url}", flush=True)
+            return False, None
+        except (TimeoutError, urllib.error.URLError, OSError, ValueError) as exc:
+            if attempt < 2:
+                time.sleep(0.5 * (2 ** attempt))
+                continue
+            print(f"AROME fonte: errore temporaneo {type(exc).__name__} dopo 3 tentativi {url}", flush=True)
+            return False, None
+    return False, None
 
 def available_leads(candidate: dt.datetime, probe: Callable[[str, bool], tuple[bool, str | None]],
                     start: int = 1, maximum: int = 51) -> tuple[list[int], list[str | None]]:
