@@ -51,6 +51,13 @@ NUMERIC_RELEASE_BASE = "https://github.com/matteotidili/sardegna-meteolive-data/
 def iso(date):
     return date.strftime("%Y-%m-%dT%H:%M:%SZ")
 
+def write_json_atomic(path, payload):
+    """Publish a validated forecast manifest without exposing a partial JSON file."""
+    path=Path(path)
+    temporary=path.with_suffix(path.suffix+".tmp")
+    temporary.write_text(json.dumps(payload,ensure_ascii=False,separators=(",",":"))+"\\n",encoding="utf-8")
+    temporary.replace(path)
+
 def url_for(run, lead, pack="SP2"):
     stamp=iso(run)
     return (f"{BASE}/pnt/{stamp}/arome/001/{pack}/"
@@ -240,7 +247,7 @@ def run():
     if maximum<1 or maximum>MAX_LEAD:
         raise ValueError("AROME_AVAILABLE_THROUGH deve essere compreso tra 1 e 51")
     available=available_leads(cycle,start=next_lead,maximum=maximum)
-    leads=[lead for lead in available if lead>=next_lead][:3]
+    leads=[lead for lead in available if lead>=next_lead]
     if not leads:
         print("Nessuna nuova scadenza coerente da elaborare",iso(cycle),flush=True)
         return
@@ -343,7 +350,7 @@ def run():
     all_frames=sorted([*base_frames,*frames],key=lambda item:item["lead_hours"])
     complete=bool(all_frames) and [int(f["lead_hours"]) for f in all_frames]==list(range(1,MAX_LEAD+1))
     if existing and existing.get("run_time")!=iso(cycle) and existing.get("publication_status","complete")=="complete":
-        (OUT/"forecast-complete.json").write_text(json.dumps(existing,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
+        write_json_atomic(OUT/"forecast-complete.json",existing)
     meta={
         "model":"AROME-France HD",
         "domain":"EURW1S100-WesternMediterranean-H51",
@@ -379,7 +386,7 @@ def run():
     temporary.write_text(json.dumps(meta,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
     temporary.replace(META)
     if complete:
-        (OUT/"forecast-complete.json").write_text(json.dumps(meta,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
+        write_json_atomic(OUT/"forecast-complete.json",meta)
     print("JSON aggiornato:",META,len(all_frames),"/",MAX_LEAD,"frame; stato",meta["publication_status"],flush=True)
 
 if __name__=="__main__":
