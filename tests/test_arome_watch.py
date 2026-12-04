@@ -70,7 +70,7 @@ class AromeWatchTests(unittest.TestCase):
         candidate = dt.datetime(2026, 12, 3, 6, 0, tzinfo=UTC)
         ready, _ = cycle_ready(candidate, incomplete)
         self.assertFalse(ready)
-        self.assertEqual(len(seen), 2)
+        self.assertEqual(len(seen), 3)  # all required packs are checked concurrently
 
     def test_dispatches_only_new_complete_candidate(self):
         now = dt.datetime(2026, 12, 3, 13, 7, tzinfo=UTC)
