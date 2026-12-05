@@ -120,7 +120,7 @@ function satelliteIso(compactTime) {
 }
 
 function satelliteCompactTime(value) {
-  return value.replace(/[-:]/g, "").replace("T", "T").replace(/\.\d+Z$/, "Z");
+  return new Date(value).toISOString().slice(0, 16).replace(/[-:]/g, "") + "Z";
 }
 
 function satelliteFrameKey(layer, region, compactTime) {
