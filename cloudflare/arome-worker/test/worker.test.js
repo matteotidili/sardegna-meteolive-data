@@ -125,7 +125,8 @@ test("satellite archive capture stores source JPEG bytes and frame metadata", as
     assert.equal(store.size, 18);
     const sample = store.get("sat/v1/ir105-sandwich/sardegna/20261205T1620Z.jpg");
     assert.deepEqual([...sample.value], [...image]);
-    assert.equal(sample.metadata.bbox, "6.8,37.8,11.3,42.4");
+    assert.deepEqual(sample.metadata.bounds, [[37.8, 6.8], [42.4, 11.3]]);
+    assert.equal(sample.metadata.projection, "EPSG:3857");
     assert.equal(sample.metadata.time, "2026-12-05T16:20:00.000Z");
   } finally {
     globalThis.fetch = originalFetch;
