@@ -106,9 +106,19 @@ const SATELLITE_LAYERS = {
   "vis06": { endpoint: "vis06_hrfi", layer: "mtg_fd:vis06_hrfi", style: "" },
 };
 const SATELLITE_REGIONS = {
-  overview: { bbox: "-8,29.5,37.5,48.2", width: 2048, height: 2048 },
-  sardegna: { bbox: "6.8,37.8,11.3,42.4", width: 2048, height: 2048 },
+  overview: { bounds: [[29.5, -8], [48.2, 37.5]], width: 2048 },
+  sardegna: { bounds: [[37.8, 6.8], [42.4, 11.3]], width: 2048 },
 };
+const WEB_MERCATOR_RADIUS = 6378137;
+
+function satelliteRegionRequest(region) {
+  const [[south, west], [north, east]] = region.bounds;
+  const x = (lon) => WEB_MERCATOR_RADIUS * lon * Math.PI / 180;
+  const y = (lat) => WEB_MERCATOR_RADIUS * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
+  const bbox = [x(west), y(south), x(east), y(north)].join(",");
+  const ratio = (y(north) - y(south)) / (x(east) - x(west));
+  return { bbox, width: region.width, height: Math.round(region.width * ratio) };
+}
 
 function satellitePathParts(url) {
   const match = url.pathname.match(/^\/satellite-frame\/(ir105|ir105-sandwich|vis06)\/(overview|sardegna)\/(20\d{6}T\d{4}Z)\.jpg$/);
@@ -131,11 +141,12 @@ function satelliteSourceUrl(layerKey, regionKey, compactTime) {
   const layer = SATELLITE_LAYERS[layerKey];
   const region = SATELLITE_REGIONS[regionKey];
   if (!layer || !region) throw new Error("Unknown satellite layer or region");
+  const request = satelliteRegionRequest(region);
   const url = new URL(SATELLITE_ORIGIN + "/geoserver/mtg_fd/" + layer.endpoint + "/ows");
   for (const [key, value] of Object.entries({
     service: "WMS", request: "GetMap", version: "1.1.1", layers: layer.layer,
-    styles: layer.style, format: "image/jpeg", srs: "EPSG:4326", bbox: region.bbox,
-    width: String(region.width), height: String(region.height), time: satelliteIso(compactTime),
+    styles: layer.style, format: "image/jpeg", transparent: "false", srs: "EPSG:3857", bbox: request.bbox,
+    width: String(request.width), height: String(request.height), time: satelliteIso(compactTime),
   })) url.searchParams.set(key, value);
   return url.toString();
 }
@@ -209,7 +220,8 @@ async function captureSatelliteFrames(env, now = Date.now()) {
           if (bytes.length < 4 || bytes.length > SATELLITE_MAX_VALUE_BYTES || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) { skipped++; continue; }
           if (storedBytes + bytes.length > SATELLITE_STORAGE_GUARD_BYTES) { skipped++; continue; }
           const region = SATELLITE_REGIONS[regionKey];
-          await env.SATELLITE_FRAMES.put(key, bytes, { metadata: { bytes: bytes.length, contentType: "image/jpeg", time, layer: layerKey, region: regionKey, bbox: region.bbox, width: region.width, height: region.height } });
+          const request = satelliteRegionRequest(region);
+          await env.SATELLITE_FRAMES.put(key, bytes, { metadata: { bytes: bytes.length, contentType: "image/jpeg", time, layer: layerKey, region: regionKey, bounds: region.bounds, width: request.width, height: request.height, projection: "EPSG:3857" } });
           storedBytes += bytes.length;
           existing.add(key);
           stored++;
