@@ -5,3 +5,10 @@ workers_dev = true
 
 [limits]
 cpu_ms = 10
+
+[[kv_namespaces]]
+binding = "SATELLITE_FRAMES"
+id = "099b92d77c2b4baba83975183e7629f1"
+
+[triggers]
+crons = ["*/10 * * * *"]
