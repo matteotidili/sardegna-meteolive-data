@@ -101,7 +101,7 @@ test("satellite archive route extracts byte-identical JPEG and transparent PNG f
     assert.equal(options.type, "arrayBuffer");
     return pack.buffer.slice(pack.byteOffset, pack.byteOffset + pack.byteLength);
   } } };
-  for (const [product, ext, mime, bytes] of [["ir105", "jpg", "image/jpeg", jpg], ["h40b", "png", "image/png", png]]) {
+  for (const [product, ext, mime, bytes] of [["ir105", "jpg", "image/jpeg", jpg]]) {
     const url = new URL(`https://worker.test/satellite-frame/${product}/sardegna/${time}.${ext}`);
     assert.deepEqual(satellitePathParts(url), { layer: product, region: "sardegna", compactTime: time });
     const request = new Request(url, { headers: { Origin: "https://matteotidili.github.io" } });
@@ -110,6 +110,15 @@ test("satellite archive route extracts byte-identical JPEG and transparent PNG f
     assert.equal(response.headers.get("Content-Type"), mime);
     assert.equal(response.headers.get("Access-Control-Allow-Origin"), "https://matteotidili.github.io");
     assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], [...bytes]);
+  }
+
+  for (const [product, ext] of [["cloudphase", "jpg"], ["snowfog", "jpg"], ["h40b", "png"], ["li", "png"]]) {
+    const retiredUrl = new URL(`https://worker.test/satellite-frame/${product}/sardegna/${time}.${ext}`);
+    assert.equal(satellitePathParts(retiredUrl), null);
+    const retiredResponse = await worker.fetch(new Request(retiredUrl, {
+      headers: { Origin: "https://matteotidili.github.io" },
+    }), env);
+    assert.equal(retiredResponse.status, 404);
   }
 
   const missingEnv = { SATELLITE_FRAMES: { get: async () => null } };
@@ -122,13 +131,11 @@ test("satellite archive route extracts byte-identical JPEG and transparent PNG f
   assert.match(missing.headers.get("Location"), /msg_fes\/rdt\/ows/);
 });
 
-test("all ten satellite products resolve to their WMS source and native output format", () => {
+test("six retained satellite products resolve to their WMS source and native output format", () => {
   const expected = {
     ir105: ["mtg_fd:ir105_hrfi", "image/jpeg"], vis06: ["mtg_fd:vis06_hrfi", "image/jpeg"],
     sandwich: ["mtg_fd:ir105_hrfi", "image/png"], rdt: ["msg_fes:rdt", "image/png"],
     geocolour: ["mtg_fd:rgb_geocolour", "image/png"], cloudtype: ["mtg_fd:rgb_cloudtype", "image/png"],
-    cloudphase: ["mtg_fd:rgb_cloudphase", "image/jpeg"], snowfog: ["mtg_fd:rgb_snow", "image/jpeg"],
-    h40b: ["mtg_fd:h40b", "image/png"], li: ["mtg_fd:li_afa", "image/png"],
   };
   for (const [product, [layer, format]] of Object.entries(expected)) {
     const url = new URL(satellitePackSourceUrl(product, "sardegna", "20261205T1620Z"));
@@ -137,9 +144,12 @@ test("all ten satellite products resolve to their WMS source and native output f
     assert.equal(url.searchParams.get("time"), "2026-12-05T16:20:00Z");
   }
   assert.equal(satellitePackSourceUrl("sandwich", "sardegna", "20261205T1620Z").includes("style_02"), true);
+  for (const product of ["cloudphase", "snowfog", "h40b", "li"]) {
+    assert.throws(() => satellitePackSourceUrl(product, "sardegna", "20261205T1620Z"), /Unknown satellite product/);
+  }
 });
 
-test("satellite capture packages original images across ten products using one KV write per region and time", async () => {
+test("satellite capture archives only the six retained products with one KV write per region and time", async () => {
   const originalFetch = globalThis.fetch;
   const store = new Map();
   const mtg10 = "2026-12-05T16:00:00Z/2026-12-05T16:20:00Z/PT10M";
@@ -175,22 +185,25 @@ test("satellite capture packages original images across ten products using one K
   } };
   try {
     const result = await captureSatelliteFrames(env, Date.parse("2026-12-05T16:30:00Z"));
-    assert.equal(result.availableTimes, 5);
+    assert.equal(result.availableTimes, 4);
     assert.equal(result.stored, 8);
     assert.equal(store.size, 9); // eight region/time packages plus the persistent quota counter
     assert.ok(result.attemptedSubrequests <= 49);
     assert.equal(result.dailyPackageWrites, 8);
     assert.equal(result.dailyTotalWritesEstimate, 296);
     assert.equal(requested.some((url) => url.searchParams.get("layers") === "msg_fes:rdt"), true);
-    assert.equal(requested.some((url) => url.searchParams.get("layers") === "mtg_fd:li_afa" && url.searchParams.get("time") === "2026-12-05T16:15:00Z"), true);
+    for (const layer of ["mtg_fd:rgb_cloudphase", "mtg_fd:rgb_snow", "mtg_fd:h40b", "mtg_fd:li_afa"]) {
+      assert.equal(requested.some((url) => url.searchParams.get("layers") === layer), false);
+    }
     assert.equal(requested.some((url) => url.searchParams.get("layers") === "mtg_fd:rgb_geocolour"), true);
     assert.deepEqual(JSON.parse(store.get("sat/v2/usage/20261205").value), { day: "20261205", packageWrites: 8 });
     const sample = store.get("sat/v2/sardegna/20261205T1620Z.smpk");
     const decoded = decodeSatellitePack(sample.value.buffer);
     const infrared = decoded.records.find((record) => record.product === "ir105");
     assert.deepEqual([...decoded.payload.slice(infrared.offset, infrared.offset + infrared.length)], [...jpeg]);
-    const transparentProduct = decoded.records.find((record) => record.product === "h40b");
+    const transparentProduct = decoded.records.find((record) => record.product === "sandwich");
     assert.equal(transparentProduct.mime, "image/png");
+    assert.equal(decoded.records.some((record) => ["cloudphase", "snowfog", "h40b", "li"].includes(record.product)), false);
     assert.equal(sample.metadata.bounds[0][0], 37.8);
     assert.equal(sample.metadata.projection, "EPSG:3857");
     assert.equal(sample.metadata.time, "2026-12-05T16:20:00Z");

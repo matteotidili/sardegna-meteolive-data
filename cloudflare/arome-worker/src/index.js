@@ -112,10 +112,6 @@ const SATELLITE_FORMATS = {
   "rdt": { layer: "msg_fes:rdt", endpoint: "msg_fes/rdt", format: "image/png", transparent: true, style: "" },
   "geocolour": { layer: "mtg_fd:rgb_geocolour", endpoint: "mtg_fd/rgb_geocolour", format: "image/png", transparent: false, style: "" },
   "cloudtype": { layer: "mtg_fd:rgb_cloudtype", endpoint: "mtg_fd/rgb_cloudtype", format: "image/png", transparent: true, style: "" },
-  "cloudphase": { layer: "mtg_fd:rgb_cloudphase", endpoint: "mtg_fd/rgb_cloudphase", format: "image/jpeg", transparent: false, style: "" },
-  "snowfog": { layer: "mtg_fd:rgb_snow", endpoint: "mtg_fd/rgb_snow", format: "image/jpeg", transparent: false, style: "" },
-  "h40b": { layer: "mtg_fd:h40b", endpoint: "mtg_fd/h40b", format: "image/png", transparent: true, style: "" },
-  "li": { layer: "mtg_fd:li_afa", endpoint: "mtg_fd/li_afa", format: "image/png", transparent: true, style: "" },
 };
 const SATELLITE_LAYERS = {
   "ir105": { endpoint: "ir105_hrfi", layer: "mtg_fd:ir105_hrfi", style: "" },
@@ -138,7 +134,7 @@ function satelliteRegionRequest(region) {
 }
 
 function satellitePathParts(url) {
-  const match = url.pathname.match(/^\/satellite-frame\/(ir105|ir105-sandwich|vis06|sandwich|rdt|geocolour|cloudtype|cloudphase|snowfog|h40b|li)\/(overview|sardegna)\/(20\d{6}T\d{4}Z)\.(jpg|png)$/);
+  const match = url.pathname.match(/^\/satellite-frame\/(ir105|ir105-sandwich|vis06|sandwich|rdt|geocolour|cloudtype)\/(overview|sardegna)\/(20\d{6}T\d{4}Z)\.(jpg|png)$/);
   if (!match) return null;
   const layer = match[1] === "ir105-sandwich" ? "sandwich" : match[1];
   const product = layer === "sandwich" ? "sandwich" : layer;
@@ -224,7 +220,7 @@ function decodeSatellitePack(buffer) {
   if (header.version !== 1 || !Array.isArray(header.records)) throw new Error("Unsupported satellite pack index");
   const payload = bytes.subarray(8 + headerLength);
   for (const record of header.records) {
-    if (!SATELLITE_FORMATS[record.product] || !/^20\d{6}T\d{4}Z$/.test(record.compactTime)
+    if (typeof record.product !== "string" || !/^[a-z0-9-]+$/.test(record.product) || !/^20\d{6}T\d{4}Z$/.test(record.compactTime)
       || !Number.isSafeInteger(record.offset) || !Number.isSafeInteger(record.length)
       || record.offset < 0 || record.length < 1 || record.offset + record.length > payload.length
       || !["image/png", "image/jpeg"].includes(record.mime)) throw new Error("Invalid satellite pack record");
@@ -257,11 +253,14 @@ function encodeSatellitePack(records) {
 function mergeSatellitePack(priorRecords, incomingRecords, priorPayload = new Uint8Array()) {
   const records = new Map();
   for (const record of priorRecords) {
+    if (!SATELLITE_FORMATS[record.product]) continue;
     records.set(`${record.product}@${record.compactTime}`, {
       ...record, bytes: priorPayload.slice(record.offset, record.offset + record.length),
     });
   }
-  for (const record of incomingRecords) records.set(`${record.product}@${record.compactTime}`, record);
+  for (const record of incomingRecords) {
+    if (SATELLITE_FORMATS[record.product]) records.set(`${record.product}@${record.compactTime}`, record);
+  }
   return [...records.values()];
 }
 
