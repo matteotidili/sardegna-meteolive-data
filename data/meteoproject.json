@@ -1,6 +1,6 @@
 {
   "source": "MeteoProject · Liceo Euclide",
-  "generated_at": "2026-12-07T15:00:14.978589+00:00",
+  "generated_at": "2026-12-07T15:16:12.020888+00:00",
   "stations": [
     {
       "station_id": "cagliari-euclide",
@@ -8,9 +8,9 @@
       "lat": 39.252,
       "lon": 9.111,
       "elev": 20,
-      "last": "2026-12-07T14:59:00+00:00",
+      "last": "2026-12-07T15:15:00+00:00",
       "source_url": "https://www.meteoproject.it/ftp/stazioni/cagliari/index-vuoto.php",
-      "temp": 15.9,
+      "temp": 15.6,
       "rh": 68.0,
       "wind_kmh": 0.0,
       "wind_dir": 202.5,
