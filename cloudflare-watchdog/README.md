@@ -4,37 +4,36 @@ Questo Cloudflare Worker affianca i workflow GitHub Actions di `matteotidili/sar
 
 ## Funzionamento
 
-- Cloudflare esegue il controllo ogni 5 minuti, indipendentemente da GitHub Actions.
-- Per MeteoHub legge **entrambi** i dataset `data/stations.json` (DPCN) e `data/meteonetwork.json` (MNW), acquisiti con un'unica richiesta e pubblicati insieme. Per Aeronautica Militare (`data/am.json`) legge `checked_at`. Per Ecowitt Villaspeciosa (`data/ecowitt.json`) legge `checked_at` (o `generated_at` sui vecchi dataset) come orario dell'ultimo controllo e `stations[].last` come orario dell'ultima osservazione reale.
-- Per MeteoHub/DPCN, Aeronautica ed Ecowitt, se l'acquisizione ha almeno 18 minuti e non risultano esecuzioni recenti (12 minuti) del workflow dedicato, richiede su GitHub il recupero con `workflow_dispatch`.
-- MNW **non** ha più una propria acquisizione programmata: il Worker legge le date di entrambi i file e avvia soltanto `update-meteohub.yml` quando l'acquisizione MeteoHub condivisa è in ritardo. Il workflow genera i due dataset con una sola estrazione MeteoHub, senza duplicare quota, mantenendo gli orari reali delle stazioni. Se DPCN è recente ma il file MNW è in ritardo, registra `mnw_pipeline_delayed` senza inviare una seconda richiesta superflua.
-- Se il controllo è recente ma l'osservazione è vecchia, registra `source_delayed`: per Ecowitt non interpreta `generated_at` come orario della misura e non forza interrogazioni ravvicinate se Ecowitt è offline.
+- Cloudflare controlla ogni minuto se `monitor-station-health.yml` è terminato o è ancora in coda. Avvia un monitor completato da almeno 4 minuti; il workflow GitHub programmato ogni 10 minuti resta un percorso di riserva.
+- Il Worker interroga solo il registro esecuzioni GitHub e avvia il monitor con `workflow_dispatch`; non scarica o elabora i dataset delle stazioni. Il monitor Python legge i JSON già pubblicati.
+- Le soglie di recupero sono differenziate: 9 minuti per MeteoHub e Aeronautica, 5 per Ecowitt, 8 per le stazioni locali e 14 per CEDOC. Il monitor Python avvia i collector separatamente, verifica le esecuzioni recenti e rispetta i lock; i collector mantengono le proprie soglie minime.
+- MeteoHub resta limitata a un controllo ogni 10 minuti dal collector: al massimo 6 estrazioni/ora, contro il valore predefinito documentato di 10/ora. DPCN e MNW continuano a usare una sola estrazione condivisa.
+- Il monitor Python sorveglia anche `data/local_stations.json` (workflow `update-local-stations.yml`, che include MeteoProject) e `data/cedoc.json` (workflow `update-cedoc.yml`). Per separare ritardo del collettore e ritardo della sorgente usa l'orario di acquisizione e quello effettivo delle osservazioni.
+- MNW **non** ha una propria acquisizione programmata: il monitor valuta l'aggiornamento condiviso DPCN/MNW e avvia un solo `update-meteohub.yml` se necessario. La raccolta mantiene gli orari delle misure originali e non duplica la quota.
+- Se il controllo è recente ma l'osservazione è vecchia, registra `source_delayed` e non forza interrogazioni ravvicinate. Il monitor Python pubblica nel riepilogo Actions, per rete, conteggio delle osservazioni, quelle entro la soglia configurata, età mediana e 95° percentile, ultimo controllo e ritardo osservato. Il Worker non ricalcola i dataset.
 - I controlli già presenti su GitHub restano attivi come riserva. Non viene riattivata Weather Underground.
 
-## Attivazione una tantum
+## Deployment e credenziali
 
-Servono un account gratuito Cloudflare Workers e un token GitHub a privilegi minimi. **Mai incollare token o password nel repository, nelle issue o in chat.**
+Il Worker resta separato da `sardegna-meteolive-arome` e non usa D1 o KV: i dataset JSON GitHub sono già la sorgente condivisa e il fallback. Il carico previsto è 1.440 controlli Worker al giorno, ciascuno con una lettura GitHub; al massimo aggiunge una richiesta di dispatch quando il monitor non è attivo. Sono al massimo 2 subrequest per invocazione, contro il limite Workers Free di 50, e circa 72 chiamate GitHub/ora incluse le invocazioni di monitor. Non vengono creati servizi o risorse a pagamento.
 
-1. GitHub → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**. Selezionare come unico repository `matteotidili/sardegna-meteolive-data`; autorizzare **Actions: Read and write** e **Contents: Read-only**.
-2. Sul proprio computer, con Node.js installato e il repository scaricato, aprire il terminale nella cartella `cloudflare-watchdog` ed eseguire `npx wrangler login`.
-3. Eseguire `npx wrangler deploy`. Il file `wrangler.toml` configura il cron ogni 5 minuti.
-4. Eseguire `npx wrangler secret put GITHUB_ACTIONS_TOKEN` e incollare il token esclusivamente nel prompt sicuro. In alternativa: **Workers & Pages → sardegna-meteolive-watchdog → Settings → Variables and Secrets → Add → Secret**, nome `GITHUB_ACTIONS_TOKEN`.
-5. Verificare in Cloudflare **Settings → Triggers** il cron `*/5 * * * *` e, nei log delle esecuzioni programmate, gli esiti `fresh`, `source_delayed`, `recent_run_pending`, `recovery_dispatched` o `error`.
+**Mai incollare token o password nel repository, nelle issue o in chat.** Il token Cloudflare già usato per `sardegna-meteolive-arome` non va modificato né riutilizzato: serve un token separato per distribuire questo Worker.
 
-**Finché deployment Cloudflare e secret non sono configurati, il controllo esterno NON è attivo**. Il primo deploy privo di secret può inizialmente produrre errori fino alla configurazione del token.
+1. In Cloudflare crea un token distinto, per il solo account corretto, con il template **Edit Cloudflare Workers**; limita il permesso alla risorsa `sardegna-meteolive-watchdog` se la schermata permette la selezione del singolo Worker. Non concedere permessi D1, KV, DNS, Billing o zone.
+2. Nel repository GitHub aggiungi il token come secret `CLOUDFLARE_STATIONS_API_TOKEN`. Riutilizza la variabile già presente `CLOUDFLARE_ACCOUNT_ID`; non cambiare `CLOUDFLARE_API_TOKEN`.
+3. Avvia il workflow manuale **Deploy station watchdog**. Questo deploya il sorgente versionato in `cloudflare-watchdog/` sul Worker già separato da AROME e conserva il secret runtime `GITHUB_ACTIONS_TOKEN`.
+4. Verifica in Cloudflare **Settings → Triggers** il cron `* * * * *`; nei log del Worker gli esiti `monitor_pending`, `monitor_recent`, `monitor_dispatched` o `error`; nel riepilogo Actions consulta freschezza e metriche per rete.
+
+Il token API GitHub `GITHUB_ACTIONS_TOKEN` già configurato nel Worker resta necessario per leggere i dataset e avviare i workflow. **Il codice su GitHub non modifica da solo il Worker già distribuito**: il nuovo workflow di deploy richiede il secret Cloudflare dedicato descritto sopra.
 
 ## Test e limiti
 
 Con Node.js: `npm test`. Il test non interroga i servizi esterni.
 
-Un controllo esterno riduce i buchi del cron GitHub, ma l'esecuzione dei workflow resta soggetta ai tempi di GitHub Actions. Non garantisce matematicamente nuovi dati entro 30 minuti e non può accelerare la pubblicazione delle osservazioni all'origine. Collaudare la continuità per 24–48 ore; sorvegliare la scadenza del token GitHub.
+Un controllo esterno riduce i buchi del cron GitHub, ma l'esecuzione dei workflow resta soggetta ai tempi di GitHub Actions. Le soglie sono obiettivi di recupero e non promesse di acquisizione: non accelerano la pubblicazione delle osservazioni all'origine. Verificare la continuità per 24–48 ore e sorvegliare la scadenza del token GitHub.
 
-Cloudflare Workers Free, nei normali limiti per questo carico, non comporta canone aggiuntivo. Verificare i limiti correnti e gli eventuali altri utilizzi dell'account Cloudflare.
+Cloudflare Workers Free, nei limiti indicati, non comporta canone aggiuntivo. Verificare i limiti correnti e gli eventuali altri utilizzi dell'account Cloudflare.
 
-## Nota sul Worker già creato dalla dashboard Cloudflare
+## Runtime e aggiornamenti
 
-Il progetto Ecowitt è stato aggiunto al codice su GitHub, ma **la modifica su GitHub non aggiorna automaticamente il Worker installato manualmente nella dashboard Cloudflare**. Per attivare Ecowitt aprire **Cloudflare → Workers & Pages → sardegna-meteolive-watchdog → Edit code**, sostituire il contenuto con la versione corrente di `src/worker.js` e premere **Deploy**. Il cron e il secret `GITHUB_ACTIONS_TOKEN` già configurati non vanno ricreati.
-
-### Attivazione MNW nella dashboard Cloudflare
-
-Dopo le modifiche su GitHub, il Worker modificato nell'editor web di Cloudflare **non si aggiorna da solo**. Ripetere **Edit code → incolla l'intero src/worker.js aggiornato → Deploy**, senza cambiare secret né cron; quindi verificare nei log che compaia `MeteoHub DPCN + MeteoNetwork MNW`. L'acquisizione è condivisa e recuperata attraverso un solo workflow.
+Il codice distribuito è `cloudflare-watchdog/src/worker.js`. Dopo aver configurato il token Cloudflare dedicato, usare **Actions → Deploy station watchdog → Run workflow** per aggiornare il Worker. Il secret runtime `GITHUB_ACTIONS_TOKEN` e il cron già configurato restano invariati. Non modificare `sardegna-meteolive-arome`.

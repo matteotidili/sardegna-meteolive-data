@@ -3,7 +3,7 @@
 Dati pubblici MeteoHub / DPCN Sardegna e MeteoNetwork (MNW), Aeronautica Militare, Ecowitt e altre reti configurate. Weather Underground resta temporaneamente disattivata.
 Le credenziali sono conservate esclusivamente nei GitHub Actions Secrets.
 
-Il workflow di acquisizione generale è programmato ogni 10 minuti (pianificazione GitHub best-effort); il watchdog esterno Cloudflare verifica le acquisizioni ogni 5 minuti.
+Il workflow di acquisizione generale è programmato ogni 10 minuti (pianificazione GitHub best-effort); il watchdog Cloudflare controlla ogni minuto il monitor di freschezza e assicura un nuovo controllo circa ogni 5 minuti se GitHub non ne ha già uno attivo.
 DPCN Sardegna e MNW sono raccolte **insieme, con un'unica estrazione MeteoHub**,
 ma pubblicate nei due JSON indipendenti `stations.json` e `meteonetwork.json`.
 Aeronautica Militare ed Ecowitt mantengono acquisizioni indipendenti: un servizio

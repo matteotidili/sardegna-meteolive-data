@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'cloudflare-watchdog/**'
+      - '.github/workflows/deploy-station-watchdog.yml'
       - '.github/workflows/test-cloudflare-watchdog.yml'
 permissions:
   contents: read
