@@ -27,7 +27,7 @@ SITES = Path("data/cedoc_sites.json")
 CATALOG = Path("data/cedoc_sensors.json")
 TZ = ZoneInfo("Europe/Rome")
 UTC = dt.timezone.utc
-REFRESH_MINUTES = 30
+REFRESH_MINUTES = 15
 FRESH = dt.timedelta(minutes=90)
 STALE = dt.timedelta(hours=3)
 FUTURE_TOLERANCE = dt.timedelta(minutes=6)

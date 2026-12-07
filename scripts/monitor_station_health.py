@@ -3,7 +3,9 @@
 chiede il recupero dei collector inattivi, senza ripubblicare dati vecchi.
 Weather Underground rimane disattivata."""
 import json
+import math
 import os
+import statistics
 import sys
 import urllib.error
 import urllib.request
@@ -16,8 +18,9 @@ TITLE = "[MeteoLive] Rete stazioni non aggiornata"
 WU_ACTIVE = False
 SOURCES = {
     "DPCN": ("data/stations.json", 30, "temp"),
-    "Aeronautica Militare": ("data/am.json", 30, "temp"),
-    "Ecowitt": ("data/ecowitt.json", 25, "temp"),
+    "MeteoNetwork": ("data/meteonetwork.json", 90, "temp"),
+    "Aeronautica Militare": ("data/am.json", 60, "temp"),
+    "Ecowitt": ("data/ecowitt.json", 90, "temp"),
     # Le misure CEDOC sono pluviometriche: controllare la pioggia,
     # non la temperatura che in questo dataset non e' prevista.
     "CEDOC": ("data/cedoc.json", 180, "rain_48h"),
@@ -37,40 +40,77 @@ def read(path):
     except (OSError, ValueError):
         return {}
 
+def station_age_stats(rows, now, freshness_limit, measure):
+    stamps = []
+    for row in rows:
+        value = row.get(measure) if isinstance(measure, str) else None
+        if isinstance(measure, tuple):
+            value = next((row.get(key) for key in measure
+                          if isinstance(row.get(key), (int, float)) and not isinstance(row.get(key), bool)), None)
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+            continue
+        stamp = parse_time(row.get("last"))
+        if stamp and stamp <= now + timedelta(minutes=5):
+            stamps.append(stamp)
+    ages = sorted(max(0.0, (now - stamp).total_seconds() / 60) for stamp in stamps)
+    if not ages:
+        return {"fresh": 0, "measured": 0, "median_age_min": None, "p95_age_min": None}
+    return {
+        "fresh": sum(age <= freshness_limit for age in ages),
+        "measured": len(ages),
+        "median_age_min": round(statistics.median(ages), 1),
+        "p95_age_min": round(ages[max(0, math.ceil(len(ages) * 0.95) - 1)], 1),
+    }
+
 def evaluate(now):
     health = read("data/wunderground_app_api_health.json")
     report = {}
     for name, (path, limit, measure) in SOURCES.items():
         data = read(path)
         rows = data.get("stations") or []
+        rows = [row for row in rows if isinstance(row, dict)]
+        ages = station_age_stats(rows, now, limit, measure)
         usable = [
             parse_time(row.get("last"))
-            for row in rows if isinstance(row, dict)
-            and isinstance(row.get(measure), (int, float))
+            for row in rows if isinstance(row.get(measure), (int, float))
         ]
         usable = [dt for dt in usable if dt and dt <= now + timedelta(minutes=5)]
         latest = max(usable, default=None)
-        count = sum((now - dt).total_seconds() <= 60*limit for dt in usable)
+        count = ages["fresh"]
         info = {
             "status": "ok" if count else "stale",
-            "stations": len(rows), "fresh": count, "limit_min": limit,
+            "stations": len(rows), "fresh": count, "measured": ages["measured"], "limit_min": limit,
+            "median_age_min": ages["median_age_min"], "p95_age_min": ages["p95_age_min"],
             "latest": latest.isoformat().replace("+00:00", "Z") if latest else None,
         }
-        if name in ("DPCN", "Aeronautica Militare"):
+        if name in ("DPCN", "Aeronautica Militare", "MeteoNetwork"):
             checked = parse_time(data.get("checked_at"))
             age = (now-checked).total_seconds()/60 if checked and checked <= now else None
             info["checked_at"] = data.get("checked_at")
             info["acquisition_age_min"] = age
-            # Recupero preventivo prima del limite richiesto di 30 minuti.
-            info["recovery_due"] = age is None or age >= 20
+            # MeteoHub and AM are retried independently before their data go stale.
+            recovery_limit = 9
+            info["recovery_due"] = name != "MeteoNetwork" and (age is None or age >= recovery_limit)
             if age is None or age > 30:
+                info["status"] = "acquisition_stale"
+            elif not count:
+                info["status"] = "source_delayed"
+            elif name == "MeteoNetwork" and age >= 30:
+                info["status"] = "mnw_pipeline_delayed"
+        if name == "Ecowitt":
+            checked = parse_time(data.get("checked_at") or data.get("generated_at"))
+            age = (now-checked).total_seconds()/60 if checked and checked <= now else None
+            info["checked_at"] = data.get("checked_at") or data.get("generated_at")
+            info["acquisition_age_min"] = age
+            info["recovery_due"] = age is None or age >= 5
+            if age is None or age >= 15:
                 info["status"] = "acquisition_stale"
             elif not count:
                 info["status"] = "source_delayed"
         if name == "CEDOC":
             checked = parse_time(data.get("checked_at") or data.get("generated_at"))
             age = (now - checked).total_seconds() / 60 if checked and checked <= now else None
-            info["recovery_due"] = age is None or age >= 60
+            info["recovery_due"] = age is None or age >= 14
             if info["recovery_due"]:
                 info["status"] = "acquisition_stale"
             elif data.get("status") == "degraded":
@@ -85,18 +125,37 @@ def evaluate(now):
         report[name] = info
     # Via Marco Polo e' il controllo sentinella del collector amatoriale: il suo
     # feed deve essere ripollato ogni 5 minuti e non deve restare indietro oltre 10.
-    local_rows = read("data/local_stations.json").get("stations") or []
+    local_data = read("data/local_stations.json")
+    local_rows = [row for row in (local_data.get("stations") or []) if isinstance(row, dict)]
     iglesias = next((r for r in local_rows if isinstance(r, dict)
                      and r.get("station_id") == "iglesias-marco-polo-ecowitt"), None)
     observed = parse_time(iglesias.get("last")) if iglesias else None
     age = (now - observed).total_seconds() / 60 if observed and observed <= now + timedelta(minutes=5) else None
+    checked = parse_time(local_data.get("checked_at") or local_data.get("generated_at"))
+    check_age = (now - checked).total_seconds()/60 if checked and checked <= now else None
     fresh = age is not None and age <= 10 and isinstance(iglesias.get("temp"), (int, float))
+    local_check_stale = check_age is None or check_age >= 8
+    local_measure = station_age_stats(local_rows, now, 60, (
+        "temp", "rh", "pressure_hpa", "dewpoint_c", "wind_kmh", "gust_kmh",
+        "rain_today", "rain_rate", "rain_48h"))
+    report["Stazioni locali"] = {
+        "status": "acquisition_stale" if local_check_stale else "ok" if fresh else "source_delayed",
+        "stations": len(local_rows), "fresh": local_measure["fresh"],
+        "measured": local_measure["measured"], "limit_min": 60,
+        "median_age_min": local_measure["median_age_min"], "p95_age_min": local_measure["p95_age_min"],
+        "latest": max((stamp for row in local_rows if (stamp := parse_time(row.get("last")))
+                       and stamp <= now + timedelta(minutes=5)), default=None),
+        "checked_at": local_data.get("checked_at") or local_data.get("generated_at"),
+        "acquisition_age_min": check_age, "recovery_due": local_check_stale,
+    }
+    if report["Stazioni locali"]["latest"]:
+        report["Stazioni locali"]["latest"] = report["Stazioni locali"]["latest"].isoformat().replace("+00:00", "Z")
     report["Iglesias · Via Marco Polo"] = {
-        "status": "ok" if fresh else "stale",
+        "status": "ok" if fresh else "source_delayed",
         "stations": 1 if iglesias else 0, "fresh": 1 if fresh else 0,
         "limit_min": 10,
         "latest": observed.isoformat().replace("+00:00", "Z") if observed else None,
-        "age_min": age, "recovery_due": not fresh,
+        "age_min": age, "acquisition_age_min": check_age, "recovery_due": False,
     }
     return report
 
@@ -122,12 +181,16 @@ def description(report, now):
     lines = [
         "Controllo automatico Sardegna MeteoLive. Nessun dato e' simulato o cancellato.",
         "", "Controllo UTC: "+now.isoformat(timespec="minutes"), "",
-        "| Rete | Stato | Ultima osservazione (UTC) | Stazioni con misura recente |",
-        "|---|---|---|---:|",
+        "| Rete | Stato | Ultima osservazione (UTC) | Fresche / misurate | Mediana età (min) | P95 età (min) | Acquisizione (min) |",
+        "|---|---|---:|---:|---:|---:|---:|",
     ]
     for name, v in report.items():
-        lines.append("| "+name+" | "+v["status"]+" | "+str(v["latest"] or "—")
-                     +" | "+str(v["fresh"])+"/"+str(v["stations"])+" |")
+        lines.append("| "+name+" | "+v["status"]+" | "+str(v.get("latest") or "—")
+                     +" | "+str(v.get("fresh",0))+"/"+str(v.get("measured",v.get("stations",0)))
+                     +" | "+str(v.get("median_age_min") or "—")
+                     +" | "+str(v.get("p95_age_min") or "—")
+                     +" | "+str(round(v["acquisition_age_min"],1) if isinstance(v.get("acquisition_age_min"),(int,float)) else "—")
+                     +" |")
     wu=report["Weather Underground"]
     if wu["status"]=="paused":
         lines += ["", "WU sospesa volontariamente. Nessuna interrogazione API o recupero automatico."]
@@ -172,12 +235,13 @@ def self_repair(report, now):
     # Un collettore non disponibile non deve bloccare le altre reti:
     # recuperi indipendenti, senza riattivare Weather Underground.
     targets = [
-        (("DPCN", "Aeronautica Militare"), "update-observations.yml", 20),
-        (("Ecowitt",), "update-ecowitt.yml", 20),
-        (("CEDOC",), "update-cedoc.yml", 30),
-        # I dati locali amatoriali vengono raccolti in un unico passaggio;
-        # il watchdog riavvia il poll se Iglesias resta oltre 10 min indietro.
-        (("Iglesias · Via Marco Polo",), "update-local-stations.yml", 8),
+        # MeteoHub's collector enforces 10 minutes (max 6/hour vs default 10/hour).
+        (("DPCN",), "update-meteohub.yml", 8),
+        (("Aeronautica Militare",), "update-am.yml", 8),
+        (("Ecowitt",), "update-ecowitt.yml", 4),
+        (("CEDOC",), "update-cedoc.yml", 12),
+        # One local sweep covers all local feeds and MeteoProject.
+        (("Stazioni locali",), "update-local-stations.yml", 8),
     ]
     for networks, workflow, cooldown_min in targets:
         stale = [n for n in networks if report[n].get("recovery_due",
@@ -196,8 +260,9 @@ def main():
     now=datetime.now(timezone.utc)
     report=evaluate(now)
     for name,v in report.items():
-        print("MONITOR",name,v["status"],str(v["fresh"])+"/"+str(v["stations"]),
-              v["latest"],flush=True)
+        print("MONITOR",name,v["status"],str(v.get("fresh",0))+"/"+str(v.get("measured",v.get("stations",0))),
+              v.get("latest"),"median",v.get("median_age_min"),"p95",v.get("p95_age_min"),
+              "checked",v.get("checked_at"),"check_age_min",v.get("acquisition_age_min"),flush=True)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as f:
             f.write(description(report,now)+"\n")

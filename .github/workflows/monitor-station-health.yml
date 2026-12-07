@@ -33,7 +33,7 @@ jobs:
           python-version: '3.12'
       - name: Valida sintassi monitor
         run: python -m py_compile scripts/monitor_station_health.py
-      - name: Controlla freschezza e tenta ripristino automatico DPCN/AM
+      - name: Controlla freschezza e tenta il ripristino delle reti
         env:
           GH_TOKEN: ${{ github.token }}
         run: python -u scripts/monitor_station_health.py

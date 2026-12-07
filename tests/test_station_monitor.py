@@ -21,17 +21,19 @@ class MonitorTests(unittest.TestCase):
         os.chdir(self.tmp.name)
         Path("data").mkdir()
         self.write("data/stations.json", [
-            {"name": "DPCN test", "temp": 12, "last": (NOW-timedelta(minutes=12)).isoformat()}])
+            {"name": "DPCN test", "temp": 12, "last": (NOW-timedelta(minutes=2)).isoformat()}])
+        self.write("data/meteonetwork.json", [
+            {"name": "MNW test", "temp": 12, "last": (NOW-timedelta(minutes=2)).isoformat()}])
         self.write("data/am.json", [
-            {"name": "AM test", "temp": 13, "last": (NOW-timedelta(minutes=10)).isoformat()}])
+            {"name": "AM test", "temp": 13, "last": (NOW-timedelta(minutes=2)).isoformat()}])
         self.write("data/ecowitt.json", [
-            {"name": "Ecowitt test", "temp": 14, "last": (NOW-timedelta(minutes=5)).isoformat()}])
+            {"name": "Ecowitt test", "temp": 14, "last": (NOW-timedelta(minutes=2)).isoformat()}])
         self.write("data/local_stations.json", [
             {"station_id": "iglesias-marco-polo-ecowitt", "name": "Iglesias · Via Marco Polo",
-             "temp": 15, "last": (NOW-timedelta(minutes=5)).isoformat()}])
+             "temp": 15, "last": (NOW-timedelta(minutes=2)).isoformat()}])
         Path("data/cedoc.json").write_text(json.dumps({
-            "status": "ok", "stations": [
-                {"station_id": "001", "rain_today": 2.4,
+            "status": "ok", "checked_at": (NOW-timedelta(minutes=2)).isoformat(), "stations": [
+                {"station_id": "001", "rain_today": 2.4, "rain_48h": 2.4,
                  "last": (NOW-timedelta(minutes=30)).isoformat()}]
         }))
         self.write("data/wunderground.json", [
@@ -73,18 +75,39 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(info["status"], "source_delayed")
         self.assertFalse(info["recovery_due"])
 
-    def test_preventive_recovery_at_twenty_minutes(self):
+    def test_preventive_recovery_before_ten_minute_meteohub_lock(self):
         p = Path("data/stations.json")
         data = json.loads(p.read_text())
-        data["checked_at"] = (NOW-timedelta(minutes=20)).isoformat()
+        data["checked_at"] = (NOW-timedelta(minutes=9)).isoformat()
         p.write_text(json.dumps(data))
         self.assertTrue(monitor.evaluate(NOW)["DPCN"]["recovery_due"])
+
+    def test_reports_median_and_p95_observation_age(self):
+        self.write("data/stations.json", [
+            {"temp": 12, "last": (NOW-timedelta(minutes=2)).isoformat()},
+            {"temp": 11, "last": (NOW-timedelta(minutes=12)).isoformat()},
+            {"temp": 10, "last": (NOW-timedelta(minutes=30)).isoformat()},
+        ])
+        stats = monitor.evaluate(NOW)["DPCN"]
+        self.assertEqual(stats["measured"], 3)
+        self.assertEqual(stats["fresh"], 3)
+        self.assertEqual(stats["median_age_min"], 12.0)
+        self.assertEqual(stats["p95_age_min"], 30.0)
+
+    def test_ecowitt_source_delay_does_not_dispatch_when_check_is_recent(self):
+        Path("data/ecowitt.json").write_text(json.dumps({
+            "checked_at": NOW.isoformat(), "generated_at": NOW.isoformat(),
+            "stations": [{"temp": 14, "last": (NOW-timedelta(hours=3)).isoformat()}]
+        }))
+        info = monitor.evaluate(NOW)["Ecowitt"]
+        self.assertEqual(info["status"], "source_delayed")
+        self.assertFalse(info["recovery_due"])
 
     def test_cedoc_fallback_stale_triggers_independent_recovery(self):
         Path("data/cedoc.json").write_text(json.dumps({
             "status": "unavailable", "stations": []}))
         report=monitor.evaluate(NOW)
-        self.assertEqual(report["CEDOC"]["status"],"stale")
+        self.assertEqual(report["CEDOC"]["status"],"acquisition_stale")
         self.assertEqual(report["DPCN"]["status"],"ok")
         calls=[]
         def fake_api(method, path, payload=None):
@@ -135,7 +158,8 @@ class MonitorTests(unittest.TestCase):
             {"station_id": "iglesias-marco-polo-ecowitt", "name": "Iglesias · Via Marco Polo",
              "temp": 15, "last": (NOW-timedelta(minutes=12)).isoformat()}])
         report=monitor.evaluate(NOW)
-        self.assertEqual(report["Iglesias · Via Marco Polo"]["status"], "stale")
+        self.assertEqual(report["Iglesias · Via Marco Polo"]["status"], "source_delayed")
+        self.assertEqual(report["Stazioni locali"]["status"], "acquisition_stale")
         calls=[]
         def fake_api(method,path,payload=None):
             calls.append((method,path,payload))
@@ -190,7 +214,7 @@ class MonitorTests(unittest.TestCase):
              patch("sys.stdout",output):
             monitor.main()
         self.assertTrue(any(method=="POST" and path==
-                            "/actions/workflows/update-observations.yml/dispatches"
+                            "/actions/workflows/update-meteohub.yml/dispatches"
                             for method,path,_ in calls))
         self.assertIn("MONITOR DPCN acquisition_stale",output.getvalue())
         self.assertIn("| DPCN | acquisition_stale |",summary.read_text())
