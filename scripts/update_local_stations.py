@@ -240,11 +240,11 @@ def fetch_alberti():
 
 
 def fetch_uta():
-    # Owner-authorized WeatherLink share; coordinates rounded by public WU IUTA8 profile.
+    # Owner-authorized WeatherLink share; location from public WU IUTA8 PWS Info.
     return fetch_weatherlink(UTA_URL, ('uta',), dict(
         station_id='uta-weatherlink', name='Uta',
-        lat=39.29, lon=8.95, elev=2.1, source_url=UTA_URL,
-        observation_type='Uta · WeatherLink pubblico (IUTA8)',
+        lat=39.285, lon=8.952, elev=2, source_url=UTA_URL,
+        observation_type='Uta · Davis Vantage Vue Wireless · WeatherLink pubblico (IUTA8)',
     ))
 
 
