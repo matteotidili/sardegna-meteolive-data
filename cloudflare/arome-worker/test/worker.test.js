@@ -161,7 +161,9 @@ test("satellite capture archives only the six retained products with one KV writ
     "mtg_fd:h40b": mtg10, "mtg_fd:li_afa": li5, "msg_fes:rdt": rdt15,
   };
   const xml = Object.entries(intervals).map(([name, interval]) =>
-    `<Layer><Name>${name}</Name><Dimension name="time">${interval}</Dimension></Layer>`).join("");
+    // EUMETView places the timestamp range on a parent group Layer for these
+    // products; the Worker must inherit it instead of treating them as empty.
+    `<Layer><Name>group:${name.split(":").at(-1)}</Name><Dimension name="time">${interval}</Dimension><Layer><Name>${name}</Name></Layer></Layer>`).join("");
   const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0x01, 0x02]);
   const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02]);
   const requested = [];

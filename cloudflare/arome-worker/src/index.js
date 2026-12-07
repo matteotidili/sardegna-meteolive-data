@@ -295,12 +295,37 @@ function satelliteLayerTimes(xml, layerName, now = Date.now()) {
   const nameToken = "<Name>" + layerName + "</Name>";
   const nameAt = xml.indexOf(nameToken);
   if (nameAt < 0) return [];
-  const start = xml.lastIndexOf("<Layer", nameAt);
-  const end = xml.indexOf("</Layer>", nameAt);
-  if (start < 0 || end < 0) return [];
-  const layer = xml.slice(start, end);
-  const dimensions = [...layer.matchAll(/<Dimension\b[^>]*name=["']time["'][^>]*>([\s\S]*?)<\/Dimension>/gi)];
-  const raw = dimensions.at(-1)?.[1]?.replace(/&amp;/g, "&").trim();
+  // WMS capabilities commonly put the time dimension on a parent Layer.
+  // Walk the layer ancestry from the nearest enclosing Layer outwards, using
+  // only direct layer metadata at each level so sibling products cannot leak
+  // their dimensions into this product.
+  let cursor = nameAt;
+  let closedLayers = 0;
+  let raw;
+  while (cursor > 0) {
+    const open = xml.lastIndexOf("<Layer", cursor);
+    const close = xml.lastIndexOf("</Layer>", cursor);
+    if (close > open) {
+      closedLayers++;
+      cursor = close - 1;
+      continue;
+    }
+    if (open < 0) break;
+    if (closedLayers > 0) {
+      closedLayers--;
+      cursor = open - 1;
+      continue;
+    }
+    const directClose = xml.indexOf("</Layer>", open);
+    const firstChild = xml.indexOf("<Layer", open + 6);
+    if (directClose < 0) break;
+    const directEnd = firstChild >= 0 && firstChild < directClose ? firstChild : directClose;
+    const layer = xml.slice(open, directEnd);
+    const dimensions = [...layer.matchAll(/<(?:Dimension|Extent)\b[^>]*name=["']time["'][^>]*>([\s\S]*?)<\/(?:Dimension|Extent)>/gi)];
+    raw = dimensions.at(-1)?.[1]?.replace(/&amp;/g, "&").trim();
+    if (raw) break;
+    cursor = open - 1;
+  }
   if (!raw) return [];
   const interval = raw.match(/(\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?Z)\/(\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?Z)\/PT(\d+)M/i);
   let times = [];
