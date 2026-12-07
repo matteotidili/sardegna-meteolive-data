@@ -96,15 +96,24 @@ async function fetchReleaseAsset(tag, filename, request) {
 
 
 const SATELLITE_ORIGIN = "https://view.eumetsat.int";
-const SATELLITE_KV_PREFIX = "sat/v1/";
 const SATELLITE_PACK_PREFIX = "sat/v2/";
+const SATELLITE_LEGACY_PREFIX = "sat/v1/";
 const SATELLITE_MAX_VALUE_BYTES = 25 * 1024 * 1024;
-const SATELLITE_STORAGE_GUARD_BYTES = 900 * 1024 * 1024;
-const SATELLITE_MAX_CAPTURE_SUBREQUESTS = 48;
-// Keep four hours so the requested three-hour history has a full hour of
-// ingestion/clock-skew margin, while the KV daily counter survives expiries.
-const SATELLITE_DAILY_WRITE_BUDGET = 650;
+// Cloudflare KV Free includes 1 GB of namespace storage. Leave at least 30%
+// unused even if the quota is interpreted as decimal gigabytes.
+const SATELLITE_STORAGE_GUARD_BYTES = 650 * 1024 * 1024;
+const SATELLITE_MAX_CAPTURE_SUBREQUESTS = 50;
+const SATELLITE_SUBREQUEST_HEADROOM = 5;
+// Cloudflare Workers KV's Free plan allows 1,000 writes per day. Keep this
+// archive below 70% so other namespace activity and concurrent cron runs
+// still have headroom. Reserve 100 of those 700 writes for two overlapping
+// captures (at most 48 package writes plus a counter each). The usage record
+// includes package, legacy-TTL, and counter puts.
+const SATELLITE_DAILY_WRITE_BUDGET = 700;
+const SATELLITE_CONCURRENT_WRITE_RESERVE = 100;
+const SATELLITE_CAPTURE_WRITE_LIMIT = SATELLITE_DAILY_WRITE_BUDGET - SATELLITE_CONCURRENT_WRITE_RESERVE;
 const SATELLITE_RETENTION_TTL_SECONDS = 4 * 60 * 60;
+const SATELLITE_CRON_INTERVAL_MS = 5 * 60 * 1000;
 const SATELLITE_FORMATS = {
   "ir105": { layer: "mtg_fd:ir105_hrfi", endpoint: "mtg_fd/ir105_hrfi", format: "image/jpeg", transparent: false, style: "" },
   "vis06": { layer: "mtg_fd:vis06_hrfi", endpoint: "mtg_fd/vis06_hrfi", format: "image/jpeg", transparent: false, style: "" },
@@ -151,10 +160,6 @@ function satelliteCompactTime(value) {
   return new Date(value).toISOString().slice(0, 16).replace(/[-:]/g, "") + "Z";
 }
 
-function satelliteFrameKey(layer, region, compactTime) {
-  return SATELLITE_KV_PREFIX + layer + "/" + region + "/" + compactTime + ".jpg";
-}
-
 function satelliteSourceUrl(layerKey, regionKey, compactTime) {
   const layer = SATELLITE_LAYERS[layerKey];
   const region = SATELLITE_REGIONS[regionKey];
@@ -171,6 +176,28 @@ function satelliteSourceUrl(layerKey, regionKey, compactTime) {
 
 function satellitePackageKey(region, compactTime) {
   return SATELLITE_PACK_PREFIX + region + "/" + compactTime + ".smpk";
+}
+
+function satelliteLegacyTtlSeconds(key, now) {
+  const match = key.match(/^sat\/v1\/[a-z0-9-]+\/(?:overview|sardegna)\/(20\d{6}T\d{4}Z)\.jpg$/);
+  if (!match) return 60;
+  const ageSeconds = Math.max(0, Math.floor((now - Date.parse(satelliteIso(match[1]))) / 1000));
+  return Math.max(60, Math.min(SATELLITE_RETENTION_TTL_SECONDS,
+    SATELLITE_RETENTION_TTL_SECONDS - ageSeconds));
+}
+
+async function listSatelliteKeys(kv, prefix) {
+  const entries = [];
+  let requests = 0;
+  let cursor;
+  do {
+    const listing = await kv.list({ prefix, limit: 1000, ...(cursor ? { cursor } : {}) });
+    requests++;
+    entries.push(...(listing.keys ?? []));
+    cursor = listing.list_complete === false ? listing.cursor : undefined;
+    if (listing.list_complete === false && !cursor) throw new Error("Satellite KV listing is incomplete");
+  } while (cursor);
+  return { entries, requests };
 }
 
 function satellitePackSourceUrl(product, regionKey, compactTime) {
@@ -292,20 +319,54 @@ function satelliteLayerTimes(xml, layerName, now = Date.now()) {
   return [...new Set(times)].sort((a, b) => Date.parse(b) - Date.parse(a));
 }
 
-async function captureSatelliteFrames(env, now = Date.now()) {
+let activeSatelliteCapture = null;
+
+function captureSatelliteFrames(env, now = Date.now()) {
+  // Avoid duplicate fetches and writes if two cron events reach the same
+  // Worker isolate while a capture is still running.
+  if (activeSatelliteCapture) return activeSatelliteCapture;
+  const task = captureSatelliteFramesOnce(env, now);
+  activeSatelliteCapture = task.finally(() => {
+    if (activeSatelliteCapture === trackedTask) activeSatelliteCapture = null;
+  });
+  const trackedTask = activeSatelliteCapture;
+  return trackedTask;
+}
+
+async function captureSatelliteFramesOnce(env, now) {
   if (!env.SATELLITE_FRAMES) throw new Error("SATELLITE_FRAMES KV binding missing");
   const capsResponse = await fetch("https://view.eumetsat.int/geoserver/ows?service=WMS&request=GetCapabilities&version=1.3.0", {
     cf: { cacheTtl: 300, cacheEverything: true },
   });
   if (!capsResponse.ok) throw new Error("EUMETView capabilities HTTP " + capsResponse.status);
   const xml = await capsResponse.text();
-  const listing = await env.SATELLITE_FRAMES.list({ prefix: SATELLITE_KV_PREFIX, limit: 1000 });
-  const entries = listing.keys ?? [];
+  const packageListing = await listSatelliteKeys(env.SATELLITE_FRAMES, SATELLITE_PACK_PREFIX);
+  const legacyListing = await listSatelliteKeys(env.SATELLITE_FRAMES, SATELLITE_LEGACY_PREFIX);
+  const entries = packageListing.entries;
+  const legacyEntries = legacyListing.entries;
   const existing = new Map(entries.filter((item) => item.name.startsWith(SATELLITE_PACK_PREFIX) && item.name.endsWith(".smpk"))
     .map((item) => [item.name, item]));
   const today = new Date(now).toISOString().slice(0, 10).replace(/-/g, "");
   const usageKey = SATELLITE_PACK_PREFIX + "usage/" + today;
-  const usageState = await env.SATELLITE_FRAMES.get(usageKey, { type: "json" }) ?? { day: today, packageWrites: 0 };
+  // KV list returns key metadata, avoiding a separate read for this counter.
+  const listedUsage = entries.find((item) => item.name === usageKey)?.metadata;
+  let usageState = listedUsage;
+  let usageFallbackReads = 0;
+  if (!usageState || !Number.isSafeInteger(Number(usageState.packageWrites))) {
+    usageFallbackReads++;
+    usageState = await env.SATELLITE_FRAMES.get(usageKey, { type: "json" }) ?? null;
+  }
+  const utcDayStart = Date.parse(`${today.slice(0, 4)}-${today.slice(4, 6)}-${today.slice(6, 8)}T00:00:00Z`);
+  const elapsedCronSlots = Math.min(288, Math.floor(Math.max(0, now - utcDayStart) / SATELLITE_CRON_INTERVAL_MS));
+  const dailyPackageWrites = Number(usageState?.day === today ? usageState.packageWrites : 0);
+  // Older versions wrote one counter at every five-minute invocation. If
+  // their metadata has no counterWrites field, conservatively account for all
+  // scheduled slots elapsed today during this one-time transition.
+  const dailyCounterWrites = usageState?.day === today && Number.isSafeInteger(Number(usageState.counterWrites))
+    ? Number(usageState.counterWrites)
+    : usageState?.day === today ? elapsedCronSlots : 0;
+  const dailyLegacyTtlWrites = Number(usageState?.day === today ? usageState.legacyTtlWrites ?? 0 : 0);
+  let dailyWriteOperations = dailyPackageWrites + dailyCounterWrites + dailyLegacyTtlWrites;
   const catalogs = new Map();
   const productsAtTime = new Map();
   for (const [product, definition] of Object.entries(SATELLITE_FORMATS)) {
@@ -320,7 +381,10 @@ async function captureSatelliteFrames(env, now = Date.now()) {
 
   const candidates = [...productsAtTime.keys()].sort((a, b) => Date.parse(satelliteIso(b)) - Date.parse(satelliteIso(a)));
   const plans = [];
-  let plannedSubrequests = 0;
+  let plannedSubrequests = 1 + packageListing.requests + legacyListing.requests + usageFallbackReads + SATELLITE_SUBREQUEST_HEADROOM;
+  // Reserve one KV write for the daily usage record whenever this invocation
+  // archives at least one package.
+  let packageWriteCapacity = Math.max(0, SATELLITE_CAPTURE_WRITE_LIMIT - dailyWriteOperations - 1);
   for (const compactTime of candidates) {
     const slot = { compactTime, regions: [] };
     let slotSubrequests = 0;
@@ -334,19 +398,23 @@ async function captureSatelliteFrames(env, now = Date.now()) {
         slotSubrequests += missing.length;
       }
     }
-    // Each missing product is fetched once for each region. Leave two calls of
-    // headroom for service retries/redirects and stop before the 50 subrequest cap.
+    // Include GetMap calls, prior-pack reads, package writes, and the one
+    // quota-counter write in the Workers Free 50-subrequest cap.
     if (!slot.regions.length) continue;
-    if (plannedSubrequests + slotSubrequests > SATELLITE_MAX_CAPTURE_SUBREQUESTS) break;
+    const regionKvOperations = slot.regions.reduce((sum, region) => sum + 1 + (region.prior ? 1 : 0), 0);
+    const quotaCounterOperation = plans.length === 0 ? 1 : 0;
+    if (plannedSubrequests + slotSubrequests + regionKvOperations + quotaCounterOperation > SATELLITE_MAX_CAPTURE_SUBREQUESTS) break;
+    if (slot.regions.length > packageWriteCapacity) break;
     plans.push(slot);
-    plannedSubrequests += slotSubrequests;
+    plannedSubrequests += slotSubrequests + regionKvOperations + quotaCounterOperation;
+    packageWriteCapacity -= slot.regions.length;
   }
 
   const requested = [];
   for (const slot of plans) for (const region of slot.regions) for (const product of region.missing) {
     requested.push({ slot, region, product, definition: SATELLITE_FORMATS[product] });
   }
-  let stored = 0, skipped = 0;
+  let skipped = 0;
   const results = await mapConcurrent(requested, 6, async (job) => {
     try {
       const response = await fetch(satellitePackSourceUrl(job.product, job.region.regionKey, job.slot.compactTime), { cf: { cacheTtl: 0 } });
@@ -363,46 +431,107 @@ async function captureSatelliteFrames(env, now = Date.now()) {
   });
   skipped += results.filter((item) => item.error).length;
 
-  let storedBytes = entries.reduce((sum, item) => sum + Number(item.metadata?.bytes ?? 0), 0);
-  let writeBudgetUsed = Number(usageState.day === today ? usageState.packageWrites : 0);
+  let storedBytes = [...entries, ...legacyEntries].reduce((sum, item) => sum + Number(item.metadata?.bytes ?? 0), 0);
+  let projectedStoredBytes = storedBytes;
+  let priorReadOperations = 0;
+  const writePlans = [];
   for (const region of requested.map((item) => item.region).filter((item, index, list) => list.findIndex((other) => other.key === item.key) === index)) {
     const records = results.filter((item) => item.region.key === region.key && item.record).map((item) => item.record);
     if (!records.length) continue;
+    if (region.prior) priorReadOperations++;
     const priorBytes = region.prior ? await env.SATELLITE_FRAMES.get(region.key, { type: "arrayBuffer" }) : null;
     const priorPack = priorBytes ? decodeSatellitePack(priorBytes) : { records: [], payload: new Uint8Array() };
     const merged = mergeSatellitePack(priorPack.records, records, priorPack.payload);
     const packed = encodeSatellitePack(merged);
-    if (packed.byteLength > SATELLITE_MAX_VALUE_BYTES || storedBytes - Number(region.prior?.metadata?.bytes ?? 0) + packed.byteLength > SATELLITE_STORAGE_GUARD_BYTES) {
+    if (packed.byteLength > SATELLITE_MAX_VALUE_BYTES || projectedStoredBytes - Number(region.prior?.metadata?.bytes ?? 0) + packed.byteLength > SATELLITE_STORAGE_GUARD_BYTES) {
       skipped += records.length;
       continue;
     }
-    if (writeBudgetUsed >= SATELLITE_DAILY_WRITE_BUDGET) { skipped += records.length; continue; }
     const writesByDay = { ...(region.prior?.metadata?.writesByDay ?? {}), [today]: Number(region.prior?.metadata?.writesByDay?.[today] ?? 0) + 1 };
     const regionDef = SATELLITE_REGIONS[region.regionKey];
-    await env.SATELLITE_FRAMES.put(region.key, packed, { expirationTtl: SATELLITE_RETENTION_TTL_SECONDS,
-      metadata: { bytes: packed.byteLength, time: satelliteIso(region.compactTime), region: region.regionKey,
-        bounds: regionDef.bounds, projection: "EPSG:3857", products: merged.map((item) => `${item.product}@${item.compactTime}`),
-        writesByDay } });
-    storedBytes += packed.byteLength - Number(region.prior?.metadata?.bytes ?? 0);
-    writeBudgetUsed++;
-    stored++;
+    writePlans.push({ region, records, packed, metadata: { bytes: packed.byteLength,
+      time: satelliteIso(region.compactTime), region: region.regionKey, bounds: regionDef.bounds,
+      projection: "EPSG:3857", products: merged.map((item) => `${item.product}@${item.compactTime}`), writesByDay } });
+    projectedStoredBytes += packed.byteLength - Number(region.prior?.metadata?.bytes ?? 0);
   }
-  const legacy = entries.filter((item) => item.name.startsWith(SATELLITE_KV_PREFIX) && !item.name.startsWith(SATELLITE_PACK_PREFIX));
-  let expiredLegacy = 0;
-  for (const item of legacy.slice(0, 3)) {
-    await env.SATELLITE_FRAMES.delete(item.name);
-    storedBytes -= Number(item.metadata?.bytes ?? 0);
-    expiredLegacy++;
+
+  const reservedPackageWrites = writePlans.length;
+  const legacyCandidate = legacyEntries.find((item) => item.expiration === undefined || item.expiration === null);
+  let legacyTtlPlan = null;
+  const captureSubrequestBase = 1 + packageListing.requests + legacyListing.requests + usageFallbackReads;
+  const legacyReadOperations = legacyCandidate && dailyWriteOperations + reservedPackageWrites + 2 <= SATELLITE_CAPTURE_WRITE_LIMIT
+    && captureSubrequestBase + requested.length + priorReadOperations + reservedPackageWrites
+      + (reservedPackageWrites > 0 || legacyCandidate ? 1 : 0) + 2 <= SATELLITE_MAX_CAPTURE_SUBREQUESTS - SATELLITE_SUBREQUEST_HEADROOM ? 1 : 0;
+  if (legacyReadOperations) {
+    try {
+      const value = await env.SATELLITE_FRAMES.get(legacyCandidate.name, { type: "arrayBuffer" });
+      if (value) legacyTtlPlan = { key: legacyCandidate.name, value, metadata: legacyCandidate.metadata,
+        expirationTtl: satelliteLegacyTtlSeconds(legacyCandidate.name, now) };
+    } catch (error) {
+      console.error("Legacy satellite KV read failed:", error?.message ?? error);
+    }
   }
-  // This single rolling counter write is made on each five-minute run. A
-  // 650-package budget plus at most 288 counter writes/day stays below the
-  // 1,000/day free KV write quota with margin for other namespace users.
-  await env.SATELLITE_FRAMES.put(usageKey, JSON.stringify({ day: today, packageWrites: writeBudgetUsed }), {
-    expirationTtl: 48 * 60 * 60, metadata: { day: today, packageWrites: writeBudgetUsed },
-  });
-  return { stored, skipped, availableTimes: candidates.length, attemptedSubrequests: requested.length + 1,
-    storedBytes, dailyPackageWrites: writeBudgetUsed, dailyTotalWritesEstimate: writeBudgetUsed + Math.ceil(24 * 60 / 5),
-    expiredLegacy, expiresAfterHours: SATELLITE_RETENTION_TTL_SECONDS / 3600 };
+  const reservedLegacyTtlWrites = legacyTtlPlan ? 1 : 0;
+  const usageCounterWriteAttempts = reservedPackageWrites > 0 || reservedLegacyTtlWrites > 0 ? 1 : 0;
+  let quotaCounterError = false;
+  if (usageCounterWriteAttempts > 0) {
+    // Reserve the complete batch before any KV writes. If a KV write later
+    // fails, the daily budget remains conservatively charged for that attempt.
+    const nextPackageWrites = dailyPackageWrites + reservedPackageWrites;
+    const nextLegacyTtlWrites = dailyLegacyTtlWrites + reservedLegacyTtlWrites;
+    const nextCounterWrites = dailyCounterWrites + usageCounterWriteAttempts;
+    const nextUsage = { day: today, packageWrites: nextPackageWrites, counterWrites: nextCounterWrites,
+      legacyTtlWrites: nextLegacyTtlWrites };
+    try {
+      await env.SATELLITE_FRAMES.put(usageKey, JSON.stringify(nextUsage), {
+        expirationTtl: 48 * 60 * 60, metadata: nextUsage,
+      });
+    } catch (error) {
+      quotaCounterError = true;
+      console.error("Satellite KV quota counter update failed:", error?.message ?? error);
+      return { stored: 0, skipped: skipped + reservedPackageWrites, availableTimes: candidates.length,
+        attemptedSubrequests: captureSubrequestBase + requested.length + priorReadOperations + legacyReadOperations + usageCounterWriteAttempts, storedBytes,
+        dailyPackageWrites, dailyCounterWrites: dailyCounterWrites + 1, dailyTotalWritesEstimate: dailyWriteOperations + 1,
+        dailyLegacyTtlWrites,
+        quotaCounterError, expiresAfterHours: SATELLITE_RETENTION_TTL_SECONDS / 3600 };
+    }
+  }
+
+  let stored = 0;
+  let packageWriteAttempts = 0;
+  for (const plan of writePlans) {
+    packageWriteAttempts++;
+    try {
+      await env.SATELLITE_FRAMES.put(plan.region.key, plan.packed, { expirationTtl: SATELLITE_RETENTION_TTL_SECONDS,
+        metadata: plan.metadata });
+      storedBytes += plan.packed.byteLength - Number(plan.region.prior?.metadata?.bytes ?? 0);
+      stored++;
+    } catch (error) {
+      skipped += plan.records.length;
+      console.error("Satellite KV package write failed:", error?.message ?? error);
+      break;
+    }
+  }
+  let legacyTtlWriteAttempts = 0;
+  if (legacyTtlPlan) {
+    legacyTtlWriteAttempts++;
+    try {
+      await env.SATELLITE_FRAMES.put(legacyTtlPlan.key, legacyTtlPlan.value, {
+        expirationTtl: legacyTtlPlan.expirationTtl, ...(legacyTtlPlan.metadata ? { metadata: legacyTtlPlan.metadata } : {}),
+      });
+    } catch (error) {
+      console.error("Legacy satellite KV TTL update failed:", error?.message ?? error);
+    }
+  }
+  dailyWriteOperations += reservedPackageWrites + reservedLegacyTtlWrites + usageCounterWriteAttempts;
+  return { stored, skipped, availableTimes: candidates.length,
+    attemptedSubrequests: captureSubrequestBase + requested.length + priorReadOperations + legacyReadOperations
+      + usageCounterWriteAttempts + packageWriteAttempts + legacyTtlWriteAttempts,
+    storedBytes, dailyPackageWrites: dailyPackageWrites + reservedPackageWrites,
+    dailyCounterWrites: dailyCounterWrites + usageCounterWriteAttempts,
+    dailyLegacyTtlWrites: dailyLegacyTtlWrites + reservedLegacyTtlWrites,
+    dailyTotalWritesEstimate: dailyWriteOperations,
+    quotaCounterError, expiresAfterHours: SATELLITE_RETENTION_TTL_SECONDS / 3600 };
 }
 
 async function satelliteFrameResponse(request, env, resource, origin) {
