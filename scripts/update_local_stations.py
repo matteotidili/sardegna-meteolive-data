@@ -30,7 +30,6 @@ OROSEIMETEO_URL = 'https://oroseimeteo.com/api/stations.php'
 # Coordinates/elevations published by OroseiMeteo /api/rete/stazioni.php.
 OROSEIMETEO_STATIONS = {
     'orosei': ('Orosei Centro', 40.378, 9.694, 19),
-    'aratha': ('Agro di Aratha', 40.357, 9.692, 9),
     'calaginepro': ('Calaginepro', 40.448149, 9.785657, 8),
     'funtanas': ('Orosei Funtanas Cortesas', 40.412422, 9.753746, 15),
 }
@@ -370,6 +369,8 @@ def fetch_iglesias():
 
 
 def parse_oroseimeteo(payload, key):
+    if key not in OROSEIMETEO_STATIONS:
+        raise ValueError('OroseiMeteo station not enabled')
     if not isinstance(payload, dict) or payload.get('ok') is not True:
         raise ValueError('OroseiMeteo public observations unavailable')
     raw = payload.get('stations', {}).get(key)
