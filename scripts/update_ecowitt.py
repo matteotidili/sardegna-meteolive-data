@@ -119,6 +119,39 @@ def history_temperatures(values, begin, now):
     return readings
 
 
+def history_gusts_kmh(values, begin, now):
+    """Convert sampled daily gust history to km/h without treating it as a native maximum."""
+    if not isinstance(values, dict) or not isinstance(values.get("list"), dict):
+        return []
+    unit = str(values.get("unit") or "").strip().lower()
+    factor = 3.6 if "m/s" in unit or "m s" in unit else 1.609344 if "mph" in unit else 1.0
+    result = []
+    for ts, raw in values["list"].items():
+        stamp, gust = number(ts), number(raw)
+        if stamp is None or gust is None or not begin.timestamp() <= stamp <= now + 300:
+            continue
+        if datetime.fromtimestamp(stamp, ROME).date() != begin.astimezone(ROME).date():
+            continue
+        gust *= factor
+        if 0 <= gust <= 350:
+            result.append(gust)
+    return result
+
+
+def history_max_gap_minutes(values, begin, now):
+    if not isinstance(values, dict) or not isinstance(values.get("list"), dict):
+        return None
+    times = []
+    for raw in values["list"]:
+        stamp = number(raw)
+        if stamp is None or not begin.timestamp() <= stamp <= now + 300:
+            continue
+        if datetime.fromtimestamp(stamp, ROME).date() == begin.astimezone(ROME).date():
+            times.append(stamp)
+    times = sorted(set(times))
+    return max(((right-left)/60 for left, right in zip(times, times[1:])), default=None)
+
+
 def daily_temperature_extremes(keys, locator, now):
     """Estremi campionati e diagnostica dei campi min/max nativi.
 
@@ -133,8 +166,8 @@ def daily_temperature_extremes(keys, locator, now):
         "/device/history", keys, **locator,
         start_date=begin.strftime("%Y-%m-%d %H:%M:%S"),
         end_date=current.strftime("%Y-%m-%d %H:%M:%S"),
-        call_back="outdoor", cycle_type="5min",
-        temp_unitid=1,
+        call_back="outdoor,wind", cycle_type="5min",
+        temp_unitid=1, wind_speed_unitid=6,
     )
     outdoor = ((data or {}).get("outdoor") or {})
     readings = history_temperatures(outdoor.get("temperature"), begin, now)
@@ -142,11 +175,16 @@ def daily_temperature_extremes(keys, locator, now):
         return None
     lows = history_temperatures(outdoor.get("temperature_low"), begin, now)
     highs = history_temperatures(outdoor.get("temperature_high"), begin, now)
+    max_gap = history_max_gap_minutes(outdoor.get("temperature"), begin, now)
     candidate = {
         "temperature_low": round(min(lows), 1) if lows else None,
         "temperature_high": round(max(highs), 1) if highs else None,
         "low_samples": len(lows), "high_samples": len(highs),
+        "max_gap_minutes": round(max_gap, 1) if max_gap is not None else None,
     }
+    gusts = history_gusts_kmh(((data or {}).get("wind") or {}).get("wind_gust"), begin, now)
+    candidate["gust_day_max_kmh"] = round(max(gusts), 1) if gusts else None
+    candidate["gust_samples"] = len(gusts)
     return round(min(readings), 1), round(max(readings), 1), len(readings), candidate
 
 
@@ -160,26 +198,46 @@ def merge_daily_extrema(obs, previous, extrema, local_day):
         obs["extrema_samples"] = samples
         obs["extrema_native_candidate"] = candidate
         obs["extrema_source"] = "ecowitt_history_5min"
+        obs["extrema_coverage"] = "sampled_5min"
+        obs["tmin_provisional"] = True
+        obs["tmax_provisional"] = True
     else:
         obs["extrema_source"] = "not_available"
+        obs["extrema_coverage"] = "last_valid_same_day" if previous.get("extrema_day") == local_day else "unavailable"
     if previous.get("extrema_day") == local_day:
         older_min, older_max = number(previous.get("tmin")), number(previous.get("tmax"))
         if older_min is not None and -60 <= older_min <= 65:
             low_values.append(older_min)
         if older_max is not None and -60 <= older_max <= 65:
             high_values.append(older_max)
-        if low_values and high_values and not extrema:
+        if (low_values or high_values) and not extrema:
             obs["extrema_source"] = "last_valid_today"
+            obs["tmin_provisional"] = bool(low_values)
+            obs["tmax_provisional"] = bool(high_values)
     observed = datetime.fromisoformat(obs["last"].replace("Z", "+00:00"))
     if observed.astimezone(ROME).date().isoformat() == local_day:
         # Non attribuire a oggi una misura realtime del giorno precedente.
         if low_values:
-            low_values.append(obs["temp"])
+            current_temp = number(obs.get("temp"))
+            if current_temp is not None:
+                low_values.append(current_temp)
         if high_values:
-            high_values.append(obs["temp"])
+            current_temp = number(obs.get("temp"))
+            if current_temp is not None:
+                high_values.append(current_temp)
     obs["tmin"] = round(min(low_values), 1) if low_values else None
     obs["tmax"] = round(max(high_values), 1) if high_values else None
     obs["extrema_day"] = local_day
+    if extrema:
+        obs["extrema_max_gap_minutes"] = (extrema[3] or {}).get("max_gap_minutes")
+    gust = number((obs.get("extrema_native_candidate") or {}).get("gust_day_max_kmh"))
+    gust_samples = int((obs.get("extrema_native_candidate") or {}).get("gust_samples") or 0)
+    old_gust = number(previous.get("gust_day_max_kmh")) if previous.get("gust_day") == local_day else None
+    if gust is not None or old_gust is not None:
+        obs["gust_day_max_kmh"] = round(max(v for v in (gust, old_gust) if v is not None), 1)
+        obs["gust_day"] = local_day
+        obs["gust_day_source"] = "ecowitt_history_5min_sampled"
+        obs["gust_samples"] = max(gust_samples, int(previous.get("gust_samples") or 0) if previous.get("gust_day") == local_day else 0)
 
 
 def station(device, info, current, now):

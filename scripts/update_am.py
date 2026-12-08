@@ -347,62 +347,54 @@ def main():
             output.append(rec)
             continue
         today = [x for x in combined if x[0].astimezone(ROME).date() == local_day]
-        temps = [x[2].get("temp") for x in today if x[2].get("temp") is not None]
+        synop_temps = [x[2].get("temp") for x in today
+                       if x[3] == "SYNOP" and x[2].get("temp") is not None]
+        metar_temps = [x[2].get("temp") for x in today
+                       if x[3] == "METAR" and x[2].get("temp") is not None]
+        # I valori dei gruppi SYNOP 1snTx/2snTn sono massimi/minimi di
+        # intervallo, non dell'intero giorno civile Europe/Rome. Per le
+        # statistiche giornaliere usare i campioni istantanei della giornata.
+        # Conserviamo separatamente gli estremi 12 h per non perdere il dato.
+        temps = synop_temps + metar_temps
         synop_today = [x for x in synop_series if x[0].astimezone(ROME).date() == local_day]
 
-        # In Europa i gruppi di estrema della sezione 333 sono normalmente
-        # utilizzabili come Tmin alle 06 UTC e come Tmax alle 18 UTC.
-        # Gruppi 1xxxx/2xxxx presenti ad altre ore possono avere uso regionale
-        # o nazionale diverso e non devono essere interpretati come estremi.
-        reported_mins = [
-            x[2].get("reported_tmin")
-            for x in synop_today
-            if x[0].hour == 6
-            and x[2].get("reported_tmin") is not None
-            and -60 <= x[2].get("reported_tmin") <= 60
-        ]
-        reported_maxs = [
-            x[2].get("reported_tmax")
-            for x in synop_today
-            if x[0].hour == 18
-            and x[2].get("reported_tmax") is not None
-            and -60 <= x[2].get("reported_tmax") <= 60
-        ]
+        tmin = min(temps) if temps else None
+        tmax = max(temps) if temps else None
+        extrema_source = ("sampled_synop_metar_mixed" if synop_temps and metar_temps
+                          else "sampled_synop_0.1c" if synop_temps
+                          else "sampled_metar_1c" if metar_temps else None)
+        previous_station = previous.get(wmo, {})
+        old_stamp = parse_obs_time(previous_station.get("last"))
+        same_old_day = (old_stamp is not None
+                        and old_stamp.astimezone(ROME).date() == local_day
+                        and previous_station.get("tmin_provisional") is True)
+        if same_old_day:
+            old_min = fnum(previous_station.get("tmin"))
+            old_max = fnum(previous_station.get("tmax"))
+            if old_min is not None and -60 <= old_min <= 60:
+                tmin = min(tmin, old_min) if tmin is not None else old_min
+            if old_max is not None and -60 <= old_max <= 60:
+                tmax = max(tmax, old_max) if tmax is not None else old_max
 
-        min_candidates = list(temps) + reported_mins
-        tmin = min(min_candidates) if min_candidates else None
+        def interval_record(field, hour):
+            selected = next(((dt, decoded[field]) for dt, _, decoded in reversed(synop_today)
+                             if dt.hour == hour and decoded.get(field) is not None
+                             and -60 <= decoded[field] <= 60), None)
+            if selected is None:
+                return None
+            dt, value = selected
+            return {"value": round(value, 1), "period_hours": 12,
+                    "period_start": (dt - timedelta(hours=12)).isoformat().replace("+00:00", "Z"),
+                    "period_end": dt.isoformat().replace("+00:00", "Z"),
+                    "reported_at": dt.isoformat().replace("+00:00", "Z"),
+                    "source": "synop_section_333_interval"}
 
-        # Il METAR riporta normalmente la temperatura al grado intero:
-        # per esempio 28°C puo' rappresentare 27,7°C. Una volta disponibile
-        # la massima strumentale della sezione 333 del SYNOP delle 18 UTC,
-        # essa ha precedenza sul massimo campionato *precedente* (SYNOP e
-        # METAR). Non si deve usare max(28 arrotondato, 27,7 osservato).
-        #
-        # Le osservazioni successive al SYNOP delle 18 UTC possono invece
-        # stabilire un nuovo massimo della giornata civile: in quel caso
-        # l'estremo torna provvisorio in attesa di conferma.
-        official_max = reported_maxs[-1] if reported_maxs else None
-        max_report_at = max(
-            (dt for dt, _, decoded in synop_today
-             if dt.hour == 18 and decoded.get("reported_tmax") is not None
-             and -60 <= decoded["reported_tmax"] <= 60),
+        tmin_interval = interval_record("reported_tmin", 6)
+        tmax_interval = interval_record("reported_tmax", 18)
+        max_gap_minutes = max(
+            ((right[0] - left[0]).total_seconds() / 60 for left, right in zip(today, today[1:])),
             default=None,
         )
-        if official_max is not None and max_report_at is not None:
-            after_report = [
-                dec["temp"] for dt, _, dec, _ in combined
-                if dt > max_report_at
-                and dt.astimezone(ROME).date() == local_day
-                and dec.get("temp") is not None
-            ]
-            newer_high = max(after_report, default=None)
-            tmax = max(official_max, newer_high) if newer_high is not None else official_max
-            tmax_provisional = newer_high is not None and newer_high > official_max
-            tmax_source = "synop_reported" if not tmax_provisional else "post_synop_sampled"
-        else:
-            tmax = max(temps) if temps else None
-            tmax_provisional = True
-            tmax_source = "sampled_synop_metar" if temps else None
 
         rec = {
             "name": meta["name"],
@@ -416,9 +408,15 @@ def main():
             "temp": round(latest["temp"], 1) if latest.get("temp") is not None else None,
             "tmin": round(tmin, 1) if tmin is not None else None,
             "tmax": round(tmax, 1) if tmax is not None else None,
-            "tmin_provisional": not bool(reported_mins),
-            "tmax_provisional": tmax_provisional,
-            "tmax_source": tmax_source,
+            "tmin_provisional": True,
+            "tmax_provisional": True,
+            "tmin_source": extrema_source,
+            "tmax_source": extrema_source,
+            "extrema_day": str(local_day),
+            "extrema_coverage": "sampled_observations" if temps else "unavailable",
+            "extrema_max_gap_minutes": round(max_gap_minutes, 1) if max_gap_minutes is not None else None,
+            "reported_tmin_interval": tmin_interval,
+            "reported_tmax_interval": tmax_interval,
             "rh": round(latest["rh"]) if latest.get("rh") is not None else None,
             "dewpoint": round(latest["dewpoint"], 1) if latest.get("dewpoint") is not None else None,
             "pressure_hpa": round(latest["pressure_hpa"], 1) if latest.get("pressure_hpa") is not None else None,

@@ -792,9 +792,9 @@ def parse_panoramicams(payload, station):
     wind_direction = bounded('winddir_avg10m', 0, 360)
     if wind_direction is None:
         wind_direction = bounded('winddir', 0, 360)
+    # windgustkmh è la raffica dell'osservazione corrente; non è il massimo
+    # giornaliero. Se maxdailygust manca, il massimo giornaliero resta assente.
     gust = bounded('maxdailygust', 0, 300) if daily_valid else None
-    if gust is None and daily_valid:
-        gust = bounded('windgustkmh', 0, 300)
     rain_day_in = bounded('dailyrainin', 0, 20) if daily_valid else None
     rain_rate_in = bounded('rainratein', 0, 10)
     rh = bounded('humidity', 0, 100)
@@ -809,6 +809,7 @@ def parse_panoramicams(payload, station):
         temp=round(temp, 2) if temp is not None else None, tmin=None, tmax=None,
         rh=rh, pressure_hpa=round(pressure_in * 33.8638866667, 1) if pressure_in is not None else None,
         wind_kmh=wind, wind_dir=wind_direction, gust_kmh=gust,
+        gust_day_max_kmh=gust, gust_day_source='ecowitt_provider_daily' if gust is not None else None,
         rain_today=round(rain_day_in * 25.4, 2) if rain_day_in is not None else None,
         rain_rate=round(rain_rate_in * 25.4, 2) if rain_rate_in is not None else None,
         rain_48h=None,
@@ -865,7 +866,7 @@ def fetch_isola_rossa():
 
 
 def add_sampled_temperature_extremes(rows, retained):
-    """Fill missing daily extremes from unique 10-minute network observations."""
+    """Keep provider daily extrema monotonic and label sampled fallback data."""
     for row in rows:
         temp = number_value(row.get('temp'))
         observed = parse_datetime(row.get('last'))
@@ -885,31 +886,38 @@ def add_sampled_temperature_extremes(rows, retained):
         if temp is None and direct_min is None and direct_max is None:
             continue
         is_new_sample = temp is not None and (old_stamp is None or observed > old_stamp)
+        gap_minutes = ((observed - old_stamp).total_seconds() / 60
+                       if old_stamp is not None and same_day and observed > old_stamp else None)
         samples = (int(old.get('extrema_samples') or (1 if old_temp is not None else 0)) if same_day else 0)
         if is_new_sample:
             samples += 1
 
         sampled_min = min([v for v in (old_min, temp) if v is not None], default=None)
         sampled_max = max([v for v in (old_max, temp) if v is not None], default=None)
-        row['tmin'] = direct_min if direct_min is not None else sampled_min
-        row['tmax'] = direct_max if direct_max is not None else sampled_max
+        # Un estremo valido dello stesso giorno non può essere annullato da
+        # una risposta parziale successiva, anche se il provider espone dati
+        # nativi. Una rettifica va gestita e documentata esplicitamente.
+        row['tmin'] = min(v for v in (direct_min, old_min, temp) if v is not None) if any(v is not None for v in (direct_min, old_min, temp)) else None
+        row['tmax'] = max(v for v in (direct_max, old_max, temp) if v is not None) if any(v is not None for v in (direct_max, old_max, temp)) else None
         sampled_fields = []
         if direct_min is None and sampled_min is not None:
             sampled_fields.append('min')
         if direct_max is None and sampled_max is not None:
             sampled_fields.append('max')
 
-        if sampled_fields:
-            reported_fields = []
-            if direct_min is not None: reported_fields.append('min')
-            if direct_max is not None: reported_fields.append('max')
-            row['extrema_source'] = 'provider_reported+network_sampled_10min' if reported_fields else 'network_sampled_10min'
+        reported_fields = []
+        if direct_min is not None or old_min is not None: reported_fields.append('min')
+        if direct_max is not None or old_max is not None: reported_fields.append('max')
+        if row['tmin'] is not None or row['tmax'] is not None:
+            row['extrema_source'] = 'provider_reported+network_sampled_10min' if reported_fields and sampled_fields else 'provider_reported_daily' if reported_fields else 'network_sampled_10min'
             row['extrema_samples'] = samples
             row['extrema_day'] = local_day
-            if 'min' in sampled_fields:
-                row['tmin_provisional'] = True
-            if 'max' in sampled_fields:
-                row['tmax_provisional'] = True
+            row['extrema_coverage'] = ('provider_daily_values' if direct_min is not None and direct_max is not None
+                                       else 'sampled_gap_recovered' if gap_minutes is not None and gap_minutes > 30
+                                       else 'sampled_partial')
+            row['extrema_gap_minutes'] = round(gap_minutes, 1) if gap_minutes is not None else None
+            row['tmin_provisional'] = direct_min is None and old_min is None
+            row['tmax_provisional'] = direct_max is None and old_max is None
 
 
 def parse_datetime(value):
@@ -969,13 +977,16 @@ def collect(sources, previous):
         raise RuntimeError('No local station could be refreshed; previous dataset preserved')
     rows = [results[station_id] for station_id, _ in sources if station_id in results]
     add_sampled_temperature_extremes(rows, retained)
-    # Track the highest gust exposed by each station every collector cycle.
-    # The timestamp is when the web app observed the value, not necessarily
-    # the exact physical instant of the peak.
+    for row in rows:
+        if row.get('station_id') in failures:
+            row['acquisition_status'] = 'retained_after_source_failure'
+            if row.get('extrema_day') == datetime.now(ZoneInfo('Europe/Rome')).date().isoformat():
+                row['extrema_coverage'] = 'incomplete_source_outage'
+    # Distinguish provider-reported daily peaks from instantaneous/current gusts.
+    # Do not silently turn an instantaneous gust into a daily maximum.
     today = datetime.now(ZoneInfo('Europe/Rome')).date().isoformat()
     for row in rows:
         observed = parse_datetime(row.get('last'))
-        gust = number_value(row.get('gust_kmh'))
         old = retained.get(row.get('station_id'), {})
         old_day = old.get('gust_day') or (
             parse_datetime(old.get('last')).astimezone(ZoneInfo('Europe/Rome')).date().isoformat()
@@ -984,12 +995,33 @@ def collect(sources, previous):
             continue
         peak = number_value(old.get('gust_day_max_kmh')) if old_day == today else None
         peak_at = old.get('gust_day_max_at') if old_day == today else None
-        if gust is not None and (peak is None or gust > peak):
-            peak, peak_at = gust, observed.isoformat()
+        direct_peak = number_value(row.get('gust_day_max_kmh'))
+        station_id = str(row.get('station_id') or '')
+        provider_daily_gust = (
+            station_id.endswith('-weatherlink') or station_id in {
+                'domusnovas-meteo', 'liceo-alberti-cagliari', 'iglesias-marco-polo-ecowitt',
+                'quartu-quartumeteo', 'desulo-bakumeteo', 'decimomannu-meteoproject',
+                'siniscola-la-caletta', 'alghero-punta-negra', 'sant-antioco', 'isola-rossa',
+                'laconimeteo', 'serramannameteo',
+            } or station_id.startswith(('oroseimeteo-', 'meanasardometeo-'))
+        )
+        if direct_peak is None and provider_daily_gust:
+            direct_peak = number_value(row.get('gust_kmh'))
+            if direct_peak is not None:
+                row['gust_day_source'] = 'provider_reported_daily'
+        if observed is None or observed.astimezone(ZoneInfo('Europe/Rome')).date().isoformat() != today:
+            continue
+        if direct_peak is not None:
+            peak = max(v for v in (peak, direct_peak) if v is not None)
+            row['gust_day_source'] = row.get('gust_day_source') or 'provider_reported_daily'
+        elif row.get('gust_kmh_semantics') == 'instantaneous':
+            gust = number_value(row.get('gust_kmh'))
+            if gust is not None and (peak is None or gust > peak):
+                peak, peak_at = gust, observed.isoformat()
+            row['gust_day_source'] = 'network_sampled_observation'
         row['gust_day_max_kmh'] = peak
         row['gust_day_max_at'] = peak_at
         row['gust_day'] = today
-        row['gust_day_source'] = 'network_sampled_10min'
     print(f'Refreshed {fresh}/{len(sources)} stations; {len(failures)} provider(s) failed after retries')
     return dict(source='Stazioni amatoriali · WeatherLink / Ecowitt / Panoramicams / Domusnovas Meteo / OroseiMeteo / QuartuMeteo / TonaraMeteo / LaconiMeteo / SerramannaMeteo / MeanaSardoMeteo',
                 generated_at=datetime.now(timezone.utc).isoformat(), stations=rows, errors=failures)

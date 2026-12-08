@@ -1,0 +1,40 @@
+name: Test estremi e recupero osservazioni giornaliere
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/update_ecowitt.py'
+      - 'scripts/update_meteohub.py'
+      - 'scripts/update_meteonetwork_hub.py'
+      - 'scripts/update_am.py'
+      - 'scripts/update_local_stations.py'
+      - 'scripts/update_meteoproject.py'
+      - 'tests/test_extrema_recovery.py'
+      - 'tests/test_meteohub_extrema.py'
+      - 'tests/test_meteoproject_extremes.py'
+      - 'tests/test_meteohub_refresh.py'
+      - 'tests/test_meteonetwork_names.py'
+      - 'tests/test_am_refresh.py'
+      - 'tests/test_local_stations.py'
+      - '.github/workflows/test-daily-extremes.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verifica estremi, cumulate, interruzioni e cambio del giorno
+        run: |
+          python -m unittest discover -s tests -p 'test_am_refresh.py' -v
+          python -m unittest discover -s tests -p 'test_extrema_recovery.py' -v
+          python -m unittest discover -s tests -p 'test_local_stations.py' -v
+          python -m unittest discover -s tests -p 'test_meteohub_extrema.py' -v
+          python -m unittest discover -s tests -p 'test_meteohub_refresh.py' -v
+          python -m unittest discover -s tests -p 'test_meteonetwork_names.py' -v
+          python -m unittest discover -s tests -p 'test_meteoproject_extremes.py' -v

@@ -22,8 +22,9 @@ class RefreshTests(unittest.TestCase):
             self.assertEqual(data["stations"][0]["observation_type"], "METAR")
             self.assertEqual(data["source_errors"], ["synop_unavailable"])
 
-    def test_synop_official_tmax_overrides_rounded_metar(self):
-        # METAR delle 12:20 UTC: 28°C arrotondati; SYNOP 18 UTC: 27,7°C.
+    def test_synop_12_hour_extreme_is_not_mislabeled_as_civil_day_max(self):
+        # Il gruppo SYNOP è un massimo d'intervallo; il METAR è un campione
+        # puntuale arrotondato e resta provvisorio per la giornata civile.
         fixed = datetime(2026, 11, 12, 18, 15, tzinfo=timezone.utc)
         class Clock(datetime):
             @classmethod
@@ -44,9 +45,14 @@ class RefreshTests(unittest.TestCase):
                  patch.object(am, "fetch_metars", return_value=metars):
                 am.main()
             elmas = next(st for st in json.loads(out.read_text())["stations"] if st["station_id"] == "LIEE")
-            self.assertEqual(elmas["tmax"], 27.7)
-            self.assertFalse(elmas["tmax_provisional"])
-            self.assertEqual(elmas["tmax_source"], "synop_reported")
+            self.assertEqual(elmas["tmax"], 28.0)
+            self.assertTrue(elmas["tmax_provisional"])
+            self.assertEqual(elmas["tmax_source"], "sampled_synop_metar_mixed")
+            interval = elmas["reported_tmax_interval"]
+            self.assertEqual(interval["value"], 27.7)
+            self.assertEqual(interval["period_hours"], 12)
+            self.assertEqual(interval["period_start"], "2026-11-12T06:00:00Z")
+            self.assertEqual(interval["period_end"], "2026-11-12T18:00:00Z")
 
     def test_metar_only_tmax_remains_provisional(self):
         fixed = datetime(2026, 11, 12, 14, 15, tzinfo=timezone.utc)
@@ -67,7 +73,7 @@ class RefreshTests(unittest.TestCase):
             elmas = next(st for st in json.loads(out.read_text())["stations"] if st["station_id"] == "LIEE")
             self.assertEqual(elmas["tmax"], 28)
             self.assertTrue(elmas["tmax_provisional"])
-            self.assertEqual(elmas["tmax_source"], "sampled_synop_metar")
+            self.assertEqual(elmas["tmax_source"], "sampled_metar_1c")
 
     def test_post_report_new_maximum_is_provisional(self):
         fixed = datetime(2026, 11, 12, 19, 15, tzinfo=timezone.utc)
@@ -91,7 +97,49 @@ class RefreshTests(unittest.TestCase):
             elmas = next(st for st in json.loads(out.read_text())["stations"] if st["station_id"] == "LIEE")
             self.assertEqual(elmas["tmax"], 29)
             self.assertTrue(elmas["tmax_provisional"])
-            self.assertEqual(elmas["tmax_source"], "post_synop_sampled")
+            self.assertEqual(elmas["tmax_source"], "sampled_synop_metar_mixed")
+
+    def test_six_utc_minimum_interval_is_separate_from_local_civil_minimum(self):
+        fixed = datetime(2026, 11, 12, 6, 15, tzinfo=timezone.utc)
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fixed.astimezone(tz) if tz else fixed.replace(tzinfo=None)
+        synops = ("16560,2026,11,12,06,00,"
+                  "AAXX 12064 16560 12680 53207 10050 20162 "
+                  "30007 40011 52021 60002 85100 333 21010==\n")
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "am.json"
+            with patch.object(am, "OUT", out), patch.object(am, "datetime", Clock), \
+                 patch.object(am, "fetch_synops", return_value=synops), patch.object(am, "fetch_metars", return_value=[]):
+                am.main()
+            elmas = next(st for st in json.loads(out.read_text())["stations"] if st["station_id"] == "LIEE")
+            self.assertEqual(elmas["tmin"], 5.0)
+            self.assertEqual(elmas["reported_tmin_interval"]["value"], -1.0)
+            self.assertEqual(elmas["reported_tmin_interval"]["period_start"], "2026-11-11T18:00:00Z")
+            self.assertEqual(elmas["reported_tmin_interval"]["period_end"], "2026-11-12T06:00:00Z")
+
+    def test_same_day_sampled_extremes_survive_a_partial_new_response(self):
+        fixed = datetime(2026, 11, 12, 14, 15, tzinfo=timezone.utc)
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fixed.astimezone(tz) if tz else fixed.replace(tzinfo=None)
+        previous = {"checked_at": "2026-11-12T12:00:00Z", "stations": [{
+            "wmo": "16560", "station_id": "LIEE", "name": "Cagliari-Elmas",
+            "temp": 18.0, "tmin": 1.7, "tmax": 15.0,
+            "tmin_provisional": True, "tmax_provisional": True,
+            "last": "2026-11-12T12:00:00Z",
+        }]}
+        metars = [{"icaoId": "LIEE", "obsTime": datetime(2026,11,12,14,0,tzinfo=timezone.utc).timestamp(), "temp": 14.0}]
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "am.json"
+            out.write_text(json.dumps(previous))
+            with patch.object(am, "OUT", out), patch.object(am, "datetime", Clock), \
+                 patch.object(am, "fetch_synops", return_value=""), patch.object(am, "fetch_metars", return_value=metars):
+                am.main()
+            elmas = next(st for st in json.loads(out.read_text())["stations"] if st["station_id"] == "LIEE")
+            self.assertEqual((elmas["tmin"], elmas["tmax"]), (1.7, 15.0))
 
     def test_total_outage_preserves_file_and_check_timestamp(self):
         with tempfile.TemporaryDirectory() as directory:

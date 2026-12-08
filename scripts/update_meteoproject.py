@@ -32,6 +32,13 @@ def parse_page(page):
                tmax=float(extremes[1].replace(',', '.')) if extremes else None,
                tmin=float(extremes[2].replace(',', '.')) if extremes else None,
                gust_kmh=number('Raffica giornaliera:'), observation_type='stazione automatica Davis Vantage Pro 2')
+    row['extrema_day'] = stamp.astimezone(ZoneInfo('Europe/Rome')).date().isoformat()
+    row['extrema_source'] = 'meteoproject_provider_daily' if row['tmin'] is not None and row['tmax'] is not None else None
+    row['tmin_provisional'] = row['tmin'] is None
+    row['tmax_provisional'] = row['tmax'] is None
+    row['gust_day_max_kmh'] = row['gust_kmh']
+    row['gust_day'] = row['extrema_day']
+    row['gust_day_source'] = 'meteoproject_provider_daily' if row['gust_kmh'] is not None else None
     if row['temp'] is None:
         raise ValueError('Missing temperature')
     return row
@@ -55,8 +62,47 @@ def fetch_latest():
     raise RuntimeError(f'MeteoProject source unavailable after 3 attempts: {type(last_error).__name__}') from last_error
 
 
+def preserve_same_day_values(row, previous):
+    """Keep valid extrema/counters through a partial provider refresh."""
+    if not isinstance(previous, dict):
+        return row
+    old_day = previous.get('extrema_day')
+    if not old_day and previous.get('last'):
+        try:
+            old_day = datetime.fromisoformat(previous['last'].replace('Z', '+00:00')).astimezone(ZoneInfo('Europe/Rome')).date().isoformat()
+        except (TypeError, ValueError):
+            old_day = None
+    if old_day != row.get('extrema_day'):
+        return row
+    for key, fn in (('tmin', min), ('tmax', max), ('rain_today', max), ('gust_day_max_kmh', max)):
+        values = []
+        for value in (previous.get(key), row.get(key)):
+            try:
+                number = float(value)
+                if number == number:
+                    values.append(number)
+            except (TypeError, ValueError, OverflowError):
+                pass
+        if values:
+            row[key] = fn(values)
+    if previous.get('gust_day_max_kmh') is not None:
+        row['gust_day_source'] = 'meteoproject_provider_daily+retained_same_day'
+    if previous.get('tmin') is not None or previous.get('tmax') is not None:
+        row['extrema_source'] = 'meteoproject_provider_daily+retained_same_day'
+    if previous.get('rain_today') is not None:
+        row['rain_source'] = 'meteoproject_daily_counter+retained_same_day'
+    return row
+
+
 if __name__ == '__main__':
     row = fetch_latest()
+    try:
+        old_doc = json.loads(Path('data/meteoproject.json').read_text(encoding='utf-8'))
+        old_row = next((item for item in old_doc.get('stations', [])
+                        if item.get('station_id') == row['station_id']), None)
+    except (OSError, ValueError, TypeError):
+        old_row = None
+    preserve_same_day_values(row, old_row)
     payload = dict(source='MeteoProject · Liceo Euclide', generated_at=datetime.now(timezone.utc).isoformat(), stations=[row])
     Path('data/meteoproject.json').write_text(json.dumps(payload, ensure_ascii=False, indent=2)+chr(10))
     print('Published observation:', row['last'])

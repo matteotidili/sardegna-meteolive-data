@@ -46,6 +46,33 @@ class LocalStationsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             collector.parse_domusnovas(page(temperature='999'))
 
+    def test_same_day_extremes_never_move_toward_the_current_temperature(self):
+        row = dict(station_id='station-a', last='2026-11-18T17:05:00Z', temp=15.0,
+                   tmin=2.0, tmax=20.0)
+        old = dict(station_id='station-a', last='2026-11-18T16:55:00Z', temp=16.0,
+                   tmin=1.7, tmax=21.5, extrema_day='2026-11-18', extrema_samples=100)
+        collector.add_sampled_temperature_extremes([row], {'station-a': old})
+        self.assertEqual((row['tmin'], row['tmax']), (1.7, 21.5))
+        self.assertEqual(row['extrema_source'], 'provider_reported_daily')
+        self.assertEqual(row['extrema_coverage'], 'provider_daily_values')
+
+    def test_previous_day_extremes_are_not_carried_into_a_new_civil_day(self):
+        row = dict(station_id='station-a', last='2026-11-19T00:05:00Z', temp=15.0,
+                   tmin=None, tmax=None)
+        old = dict(station_id='station-a', last='2026-11-18T23:55:00Z', temp=10.0,
+                   tmin=1.7, tmax=21.5, extrema_day='2026-11-18', extrema_samples=100)
+        collector.add_sampled_temperature_extremes([row], {'station-a': old})
+        self.assertEqual((row['tmin'], row['tmax']), (15.0, 15.0))
+        self.assertEqual(row['extrema_day'], '2026-11-19')
+
+    def test_untyped_current_gust_is_not_published_as_daily_max(self):
+        now = datetime.now(timezone.utc)
+        row = dict(station_id='unknown-current-gust', name='Test', temp=10.0,
+                   tmin=None, tmax=None, gust_kmh=70.0, last=now.isoformat())
+        result = collector.collect([('unknown-current-gust', lambda: row)], {})
+        published = result['stations'][0]
+        self.assertIsNone(published.get('gust_day_max_kmh'))
+
 
 def alberti_payload():
     stamp = datetime(2026, 11, 18, 16, 30, tzinfo=timezone.utc).timestamp()
@@ -132,7 +159,10 @@ class AlbertiTests(unittest.TestCase):
         def unavailable():
             raise OSError('source down')
         document = collector.collect([('domusnovas-meteo', unavailable), ('liceo-alberti-cagliari', lambda: new)], dict(stations=[old]))
-        self.assertEqual(document['stations'], [old, new])
+        self.assertEqual([row['station_id'] for row in document['stations']], [old['station_id'], new['station_id']])
+        self.assertEqual(document['stations'][0]['last'], old['last'])
+        self.assertEqual(document['stations'][0]['temp'], old['temp'])
+        self.assertEqual(document['stations'][0]['extrema_day'], '2026-11-18')
         self.assertEqual(document['errors'], {'domusnovas-meteo': 'OSError'})
 
 
