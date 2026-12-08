@@ -616,7 +616,21 @@ def parse_bitti(page, now=None):
 
 
 def fetch_bitti():
-    return parse_bitti(public_html(SARDEGNA_CLIMA_TABLE_URL))
+    # Sardegna Clima returns HTTP 403 to the default urllib User-Agent; use a
+    # normal browser-style UA for this public, read-only station table.
+    request = urllib.request.Request(SARDEGNA_CLIMA_TABLE_URL, headers={
+        'User-Agent': 'Mozilla/5.0 (compatible; SardegnaMeteoLive/1.0)',
+        'Accept': 'text/html',
+        'Referer': BITTI_URL,
+    })
+    with urllib.request.urlopen(request, timeout=40) as response:
+        raw = response.read()
+        charset = response.headers.get_content_charset() or 'utf-8'
+    try:
+        page = raw.decode(charset)
+    except UnicodeDecodeError:
+        page = raw.decode('latin-1')
+    return parse_bitti(page)
 
 
 def parse_tonara(p):
