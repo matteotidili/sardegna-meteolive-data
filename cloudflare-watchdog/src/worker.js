@@ -6,6 +6,7 @@ const REPOSITORY = 'matteotidili/sardegna-meteolive-data';
 const API_BASE = 'https://api.github.com/repos/' + REPOSITORY;
 const MONITOR_WORKFLOW = 'monitor-station-health.yml';
 const RECENT_COMPLETION_MINUTES = 4;
+const MAX_QUEUE_AGE_MINUTES = 15;
 
 export function minutesOld(timestamp, nowMs) {
   const parsed = Date.parse(timestamp);
@@ -34,9 +35,12 @@ export async function ensureMonitorRun(env, nowMs = Date.now(), fetchImpl = fetc
   const runs = await github(env,
     '/actions/workflows/' + MONITOR_WORKFLOW + '/runs?per_page=10', fetchImpl);
   const recent = (runs.workflow_runs || []).find(run => {
-    // A monitor still running must never be dispatched again, even if it is
-    // slow. After completion, leave a four-minute cooldown before the next poll.
-    if (run.status === 'queued' || run.status === 'in_progress') return true;
+    // Do not let an orphaned queued run suppress monitoring indefinitely.
+    // A new dispatch is rate-limited by the presence of a fresh queued run.
+    if (run.status === 'in_progress') return true;
+    if (['queued', 'requested', 'waiting', 'pending'].includes(run.status)) {
+      return minutesOld(run.created_at, nowMs) < MAX_QUEUE_AGE_MINUTES;
+    }
     return run.status === 'completed'
       && minutesOld(run.created_at, nowMs) < RECENT_COMPLETION_MINUTES;
   });

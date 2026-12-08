@@ -33,15 +33,44 @@ test('avvia un solo monitor quando non ci sono run recenti',async()=>{
   assert.deepEqual(dispatches,[{ref:'main'}]);
 });
 
-test('non sovrappone un monitor in coda o in esecuzione',async()=>{
-  for(const status of ['queued','in_progress']){
+test('non sovrappone un monitor in esecuzione o una richiesta recente',async()=>{
+  for(const status of ['queued','requested','waiting','pending','in_progress']){
     const dispatches=[];
     const result=await ensureMonitorRun(env,now,fakeFetch([
-      {status,created_at:'2026-11-09T10:00:00Z'}
+      {status,created_at:'2026-11-09T12:25:00Z'}
     ],dispatches));
     assert.equal(result.outcome,'monitor_pending');
     assert.deepEqual(dispatches,[]);
   }
+});
+
+test('una coda bloccata oltre 15 minuti non impedisce un nuovo monitor',async()=>{
+  const dispatches=[];
+  const result=await ensureMonitorRun(env,now,fakeFetch([
+    {status:'completed',created_at:'2026-11-09T12:20:00Z'},
+    {status:'queued',created_at:'2026-11-09T10:00:00Z'}
+  ],dispatches));
+  assert.equal(result.outcome,'monitor_dispatched');
+  assert.deepEqual(dispatches,[{ref:'main'}]);
+});
+
+test('una nuova coda evita ripetizioni mentre esiste una coda orfana',async()=>{
+  const dispatches=[];
+  const result=await ensureMonitorRun(env,now,fakeFetch([
+    {status:'queued',created_at:'2026-11-09T12:29:00Z'},
+    {status:'queued',created_at:'2026-11-09T10:00:00Z'}
+  ],dispatches));
+  assert.equal(result.outcome,'monitor_pending');
+  assert.deepEqual(dispatches,[]);
+});
+
+test('un monitor in esecuzione non viene sovrapposto neppure dopo 15 minuti',async()=>{
+  const dispatches=[];
+  const result=await ensureMonitorRun(env,now,fakeFetch([
+    {status:'in_progress',created_at:'2026-11-09T10:00:00Z'}
+  ],dispatches));
+  assert.equal(result.outcome,'monitor_pending');
+  assert.deepEqual(dispatches,[]);
 });
 
 test('applica quattro minuti di cooldown dopo il completamento',async()=>{
