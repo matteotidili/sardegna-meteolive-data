@@ -99,12 +99,32 @@ def pick(groups, group, fields, now):
     return None, None
 
 
-def daily_temperature_extremes(keys, locator, now):
-    """Estremi campionati ogni 5 minuti dal giorno civile Europe/Rome.
+def history_temperatures(values, begin, now):
+    """Valori validi del giorno civile, con timestamp UTC e unità originali."""
+    if not isinstance(values, dict) or not isinstance(values.get("list"), dict):
+        return []
+    unit = str(values.get("unit") or "").strip().lower()
+    fahrenheit = "f" in unit and "c" not in unit
+    readings = []
+    for ts, raw in values["list"].items():
+        stamp, temp = number(ts), number(raw)
+        if stamp is None or temp is None or not begin.timestamp() <= stamp <= now + 300:
+            continue
+        if datetime.fromtimestamp(stamp, ROME).date() != begin.astimezone(ROME).date():
+            continue
+        if fahrenheit:
+            temp = (temp - 32) * 5 / 9
+        if -60 <= temp <= 65:
+            readings.append(temp)
+    return readings
 
-    Ecowitt /device/history restituisce una mappa timestamp UTC -> stringa
-    di temperatura, non il formato realtime. Nessun valore e' inventato
-    se l'API non ha osservazioni utilizzabili.
+
+def daily_temperature_extremes(keys, locator, now):
+    """Estremi campionati e diagnostica dei campi min/max nativi.
+
+    La documentazione Ecowitt elenca temperature_low/high, ma la descrizione
+    dei campi outdoor è ambigua: non usarli come estremi ufficiali prima del
+    confronto con la sorgente originale. Una sola interrogazione dello storico.
     """
     current = datetime.fromtimestamp(now, timezone.utc)
     day = current.astimezone(ROME).date()
@@ -113,28 +133,53 @@ def daily_temperature_extremes(keys, locator, now):
         "/device/history", keys, **locator,
         start_date=begin.strftime("%Y-%m-%d %H:%M:%S"),
         end_date=current.strftime("%Y-%m-%d %H:%M:%S"),
-        call_back="outdoor.temperature", cycle_type="5min",
+        call_back="outdoor", cycle_type="5min",
         temp_unitid=1,
     )
-    values = ((data or {}).get("outdoor") or {}).get("temperature") or {}
-    if not isinstance(values, dict) or not isinstance(values.get("list"), dict):
-        return None
-    unit = str(values.get("unit") or "").strip().lower()
-    fahrenheit = "f" in unit and "c" not in unit
-    readings = []
-    for ts, raw in values["list"].items():
-        stamp, temp = number(ts), number(raw)
-        if stamp is None or temp is None or not begin.timestamp() <= stamp <= now + 300:
-            continue
-        if datetime.fromtimestamp(stamp, ROME).date() != day:
-            continue
-        if fahrenheit:
-            temp = (temp - 32) * 5 / 9
-        if -60 <= temp <= 65:
-            readings.append(temp)
+    outdoor = ((data or {}).get("outdoor") or {})
+    readings = history_temperatures(outdoor.get("temperature"), begin, now)
     if not readings:
         return None
-    return round(min(readings), 1), round(max(readings), 1), len(readings)
+    lows = history_temperatures(outdoor.get("temperature_low"), begin, now)
+    highs = history_temperatures(outdoor.get("temperature_high"), begin, now)
+    candidate = {
+        "temperature_low": round(min(lows), 1) if lows else None,
+        "temperature_high": round(max(highs), 1) if highs else None,
+        "low_samples": len(lows), "high_samples": len(highs),
+    }
+    return round(min(readings), 1), round(max(readings), 1), len(readings), candidate
+
+
+def merge_daily_extrema(obs, previous, extrema, local_day):
+    """Non perdere estremi già osservati nello stesso giorno civile."""
+    low_values, high_values = [], []
+    if extrema:
+        low, high, samples, candidate = extrema
+        low_values.append(low)
+        high_values.append(high)
+        obs["extrema_samples"] = samples
+        obs["extrema_native_candidate"] = candidate
+        obs["extrema_source"] = "ecowitt_history_5min"
+    else:
+        obs["extrema_source"] = "not_available"
+    if previous.get("extrema_day") == local_day:
+        older_min, older_max = number(previous.get("tmin")), number(previous.get("tmax"))
+        if older_min is not None and -60 <= older_min <= 65:
+            low_values.append(older_min)
+        if older_max is not None and -60 <= older_max <= 65:
+            high_values.append(older_max)
+        if low_values and high_values and not extrema:
+            obs["extrema_source"] = "last_valid_today"
+    observed = datetime.fromisoformat(obs["last"].replace("Z", "+00:00"))
+    if observed.astimezone(ROME).date().isoformat() == local_day:
+        # Non attribuire a oggi una misura realtime del giorno precedente.
+        if low_values:
+            low_values.append(obs["temp"])
+        if high_values:
+            high_values.append(obs["temp"])
+    obs["tmin"] = round(min(low_values), 1) if low_values else None
+    obs["tmax"] = round(max(high_values), 1) if high_values else None
+    obs["extrema_day"] = local_day
 
 
 def station(device, info, current, now):
@@ -275,24 +320,7 @@ def run():
                             extrema = daily_temperature_extremes(keys, locator, epoch)
                         except (OSError, ValueError, TypeError):
                             extrema = None
-                        if extrema:
-                            low, high, samples = extrema
-                            # Il dato realtime puo' essere piu' recente
-                            # dell'ultimo campione storico disponibile.
-                            obs["tmin"] = round(min(low, obs["temp"]), 1)
-                            obs["tmax"] = round(max(high, obs["temp"]), 1)
-                            obs["extrema_samples"] = samples
-                            obs["extrema_source"] = "ecowitt_history_5min"
-                        else:
-                            older_min = number(previous.get("tmin"))
-                            older_max = number(previous.get("tmax"))
-                            if older_min is not None and older_max is not None:
-                                obs["tmin"] = round(min(older_min, obs["temp"]), 1)
-                                obs["tmax"] = round(max(older_max, obs["temp"]), 1)
-                                obs["extrema_source"] = "last_valid_today"
-                            else:
-                                obs["extrema_source"] = "not_available"
-                        obs["extrema_day"] = out["local_day"]
+                        merge_daily_extrema(obs, previous, extrema, out["local_day"])
                         out["stations"].append(obs)
                 except (OSError, ValueError, TypeError):
                     errors += 1
