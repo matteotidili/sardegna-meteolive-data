@@ -76,6 +76,15 @@ class LocalStationsTests(unittest.TestCase):
         self.assertEqual((row['tmin'], row['tmax']), (15.0, 15.0))
         self.assertEqual(row['extrema_day'], '2026-11-19')
 
+    def test_removed_source_is_not_republished_from_retained_snapshot(self):
+        old = dict(station_id='marina-olbia-weatherlink', last='2026-12-08T10:42:00Z',
+                   temp=10.8, tmin=2.0, tmax=12.2)
+        row = dict(station_id='olbia-weatherlink', name='Olbia Meteo',
+                   last='2026-12-08T10:52:00Z', temp=11.9, tmin=3.0, tmax=12.7)
+        result = collector.collect([('olbia-weatherlink', lambda: row)], dict(stations=[old]))
+        self.assertEqual([s['station_id'] for s in result['stations']], ['olbia-weatherlink'])
+        self.assertNotIn('marina-olbia-weatherlink', result['errors'])
+
     def test_untyped_current_gust_is_not_published_as_daily_max(self):
         now = datetime.now(timezone.utc)
         row = dict(station_id='unknown-current-gust', name='Test', temp=10.0,
