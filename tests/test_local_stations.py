@@ -2,6 +2,7 @@ import importlib.util
 from pathlib import Path
 import unittest
 from datetime import datetime, timezone
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('local_stations', Path(__file__).parents[1] / 'scripts/update_local_stations.py')
 collector = importlib.util.module_from_spec(spec)
@@ -337,6 +338,30 @@ class BittiTests(unittest.TestCase):
         self.assertEqual((row['gust_day_max_kmh'], row['rain_today']), (6.6, 0.3))
         self.assertIsNone(row['pressure_hpa'])
         self.assertIsNone(row['rain_rate'])
+
+    def test_public_fetch_uses_headers_required_by_source(self):
+        class Headers:
+            @staticmethod
+            def get_content_charset():
+                return 'utf-8'
+
+        class Response:
+            headers = Headers()
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self):
+                return self_page.encode('utf-8')
+
+        self_page = self.page()
+        with patch.object(collector.urllib.request, 'urlopen', return_value=Response()) as urlopen:
+            row = collector.fetch_bitti()
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, collector.SARDEGNA_CLIMA_TABLE_URL)
+        self.assertEqual(request.get_header('User-agent'), 'Mozilla/5.0 (compatible; SardegnaMeteoLive/1.0)')
+        self.assertEqual(request.get_header('Referer'), collector.BITTI_URL)
+        self.assertEqual(row['station_id'], 'bitti-sardegna-clima')
 
     def test_missing_value_not_zero_and_changed_identity_rejected(self):
         self.assertIsNone(collector.parse_bitti(self.page(gust=''), self.now)['gust_kmh'])
