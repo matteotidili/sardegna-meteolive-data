@@ -3,6 +3,7 @@ from pathlib import Path
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 spec = importlib.util.spec_from_file_location('local_stations', Path(__file__).parents[1] / 'scripts/update_local_stations.py')
 collector = importlib.util.module_from_spec(spec)
@@ -354,7 +355,9 @@ class BittiTests(unittest.TestCase):
             def read(self):
                 return self_page.encode('utf-8')
 
-        self_page = self.page()
+        # The source parser rejects observations older than 90 minutes. Keep
+        # this transport-only test independent of the runner's execution time.
+        self_page = self.page(stamp=datetime.now(ZoneInfo('Europe/Rome')).strftime('%Y-%m-%d %H:%M:%S'))
         with patch.object(collector.urllib.request, 'urlopen', return_value=Response()) as urlopen:
             row = collector.fetch_bitti()
         request = urlopen.call_args.args[0]
