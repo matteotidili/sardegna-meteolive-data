@@ -5,7 +5,7 @@ import json
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -132,6 +132,41 @@ class MeteoNetworkNameTests(unittest.TestCase):
         self.assertEqual(row["tmax"], 20.0)
         self.assertEqual(row["extrema_samples"], 1)
         self.assertEqual(row["extrema_source"], "meteohub_mnw_sampled")
+
+    def test_restart_after_outages_requeries_from_civil_midnight(self):
+        midnight = datetime(2026, 11, 9, 0, 0, tzinfo=MNW.ROME)
+        for minutes in (30, 60, 180, 360, 720):
+            with self.subTest(outage_minutes=minutes):
+                now = midnight + timedelta(minutes=minutes)
+                body = MNW.build_request(now)
+                start = datetime.fromisoformat(body['reftime']['from'].replace('Z', '+00:00')).astimezone(MNW.ROME)
+                # Fino a tre ore dopo la mezzanotte la finestra include anche
+                # la sera precedente; in ogni caso copre tutto il giorno attuale.
+                self.assertLessEqual(start, midnight)
+                end = datetime.fromisoformat(body['reftime']['to'].replace('Z', '+00:00')).astimezone(MNW.ROME)
+                self.assertEqual(end, now)
+
+    def test_restart_window_handles_local_midnight_and_dst(self):
+        for now in (
+            datetime(2026, 11, 9, 0, 30, tzinfo=MNW.ROME),
+            datetime(2026, 3, 29, 12, 0, tzinfo=MNW.ROME),
+            datetime(2026, 10, 25, 12, 0, tzinfo=MNW.ROME),
+        ):
+            body = MNW.build_request(now)
+            start = datetime.fromisoformat(body['reftime']['from'].replace('Z', '+00:00')).astimezone(MNW.ROME)
+            self.assertLessEqual(start, now.replace(hour=0, minute=0, second=0, microsecond=0))
+
+    def test_valid_same_day_extremes_survive_partial_recovery(self):
+        doc = aggregate(observation(date='2026-11-09T15:00:00Z'))
+        old = copy.deepcopy(doc['stations'][0])
+        old.update(tmin=8.5, tmax=23.5, extrema_samples=42)
+        path = Path(self.directory.name) / 'same-day.json'
+        path.write_text(json.dumps({'stations': [old]}))
+        updated = MNW.preserve_previous(doc, path)
+        row = updated['stations'][0]
+        self.assertEqual((row['tmin'], row['tmax']), (8.5, 23.5))
+        self.assertEqual(row['extrema_coverage'], 'partial_or_unverified')
+        self.assertEqual(row['extrema_samples'], 42)
 
     def test_only_known_legacy_identity_format_supplies_a_code(self):
         station = {"station_id": "mnw-srd013-wrong-format", "name": "Existing place"}

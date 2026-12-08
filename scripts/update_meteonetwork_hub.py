@@ -15,7 +15,7 @@ PLACES = Path(__file__).resolve().parents[1] / "config" / "meteonetwork_places.j
 DATASET = "mnw"  # MeteoHub catalog: dataset id=mnw, name=meteonetwork
 TEMP, RH, DIR, WIND, GUST, RAIN = "B12101", "B13003", "B11001", "B11002", "B11041", "B13011"
 VAR = {TEMP, RH, DIR, WIND, GUST, RAIN}
-WINDOW_MIN = 150
+MIDNIGHT_LOOKBACK_MINUTES = 180
 SARDINIA = (38.75, 41.4, 7.7, 10.3)
 
 def load_station_places():
@@ -60,9 +60,16 @@ def fnum(value, lo, hi):
 
 def build_request(now=None):
     now = now or datetime.now(UTC)
+    local_now = now.astimezone(ROME)
+    start_local = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+    # La serie MNW restituisce osservazioni puntuali, non estremi del sensore.
+    # Chiedere l'intero giorno nello stesso prelievo consente il recupero dopo
+    # un fermo del workflow senza aumentare il numero di richieste.
+    if local_now.hour * 60 + local_now.minute < MIDNIGHT_LOOKBACK_MINUTES:
+        start_local -= timedelta(minutes=MIDNIGHT_LOOKBACK_MINUTES)
     return {
         "request_name": "sardegna-meteolive-mnw",
-        "reftime": {"from": iso(now - timedelta(minutes=WINDOW_MIN)), "to": iso(now)},
+        "reftime": {"from": iso(start_local), "to": iso(local_now)},
         "dataset_names": [DATASET],
         "output_format": "json",
         "only_reliable": True,
@@ -168,11 +175,19 @@ def aggregate(raw, now=None):
             if celsius is not None:
                 daily_temp_by_time[observed_at] = celsius
         today_temps = list(daily_temp_by_time.values())
+        sample_times = sorted(daily_temp_by_time)
+        max_gap_minutes = max(
+            ((right - left).total_seconds() / 60 for left, right in zip(sample_times, sample_times[1:])),
+            default=None,
+        )
         tmin = round(min(today_temps), 1) if today_temps else None
         tmax = round(max(today_temps), 1) if today_temps else None
         rh = fnum(latest(vs[RH])[1], 0, 100)
         wind_ms = fnum(latest(vs[WIND])[1], 0, 90)
         gust_ms = fnum(latest(vs[GUST])[1], 0, 120)
+        daily_gusts = [fnum(value, 0, 120) for observed_at, value, _ in vs[GUST]
+                       if observed_at.astimezone(ROME).date() == local_day_date]
+        daily_gusts = [value for value in daily_gusts if value is not None]
         wdir = fnum(latest(vs[DIR])[1], 0, 360)
         # BUFR B13011 is interval rainfall, not necessarily today's cumulative rainfall.
         rain_v, rain_tr = latest(vs[RAIN])[1:]
@@ -192,9 +207,19 @@ def aggregate(raw, now=None):
             "extrema_source": "meteohub_mnw_sampled" if today_temps else None,
             "extrema_samples": len(today_temps),
             "extrema_day": local_day,
+            # La finestra contiene lo storico richiesto, ma i dati restano
+            # estremi campionati: finestre con buchi ampi sono esplicitamente
+            # incomplete e non equivalgono a estremi strumentali assoluti.
+            "extrema_coverage": ("sampled_history" if today_temps and max_gap_minutes is not None
+                                 and max_gap_minutes <= 30 else "partial_or_unverified"),
+            "extrema_max_gap_minutes": round(max_gap_minutes, 1) if max_gap_minutes is not None else None,
             "wind_kmh": round(wind_ms * 3.6, 1) if wind_ms is not None else None,
             "wind_dir": wdir,
             "gust_kmh": round(gust_ms * 3.6, 1) if gust_ms is not None else None,
+            "gust_day_max_kmh": round(max(daily_gusts) * 3.6, 1) if daily_gusts else None,
+            "gust_day": local_day,
+            "gust_day_source": "meteohub_mnw_sampled_B11041" if daily_gusts else None,
+            "gust_samples": len(daily_gusts),
             "rain_rate": rain_rate, "rain_today": None, "pressure_hpa": None,
             "last": iso(timestamp),
             "available": {
@@ -225,6 +250,32 @@ def preserve_previous(doc, path=OUT):
         found = {s["station_id"] for s in doc["stations"]}
         kept = 0
         current = parse_dt(doc["checked_at"])
+        current_day = doc.get("local_day")
+        previous_by_id = {s.get("station_id"): s for s in prev.get("stations", [])
+                          if isinstance(s, dict) and s.get("station_id")}
+        for station in doc["stations"]:
+            old = previous_by_id.get(station.get("station_id"))
+            if not old or old.get("extrema_day") != current_day:
+                continue
+            old_min = fnum(old.get("tmin"), -60, 65)
+            old_max = fnum(old.get("tmax"), -60, 65)
+            values_min = [v for v in (old_min, fnum(station.get("tmin"), -60, 65)) if v is not None]
+            values_max = [v for v in (old_max, fnum(station.get("tmax"), -60, 65)) if v is not None]
+            if values_min:
+                station["tmin"] = min(values_min)
+            if values_max:
+                station["tmax"] = max(values_max)
+            if old_min is not None or old_max is not None:
+                station["extrema_source"] = "meteohub_mnw_sampled+retained_same_day"
+                station["extrema_coverage"] = "partial_or_unverified"
+                station["extrema_samples"] = max(
+                    int(old.get("extrema_samples") or 0), int(station.get("extrema_samples") or 0))
+            old_gust = fnum(old.get("gust_day_max_kmh"), 0, 450) if old.get("gust_day") == current_day else None
+            new_gust = fnum(station.get("gust_day_max_kmh"), 0, 450)
+            if old_gust is not None:
+                station["gust_day_max_kmh"] = max(v for v in (old_gust, new_gust) if v is not None)
+                station["gust_day_source"] = "meteohub_mnw_sampled_B11041+retained_same_day"
+                station["gust_samples"] = max(int(old.get("gust_samples") or 0), int(station.get("gust_samples") or 0))
         for station in prev.get("stations", []):
             if not isinstance(station, dict):
                 continue

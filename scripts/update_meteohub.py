@@ -300,16 +300,56 @@ def aggregate(raw):
         td=day_temp_samples
         rec["extrema_source"]="meteohub_dpcn_sampled" if td else None
         rec["extrema_samples"]=len(day_temp_samples)
+        sample_times=sorted({dt for dt,_,_,_ in day_samples})
+        max_gap=max(((b-a).total_seconds()/60 for a,b in zip(sample_times,sample_times[1:])),default=None)
+        rec["extrema_coverage"]="source_history_window" if td and max_gap is not None and max_gap<=30 else "partial_or_unverified"
+        rec["extrema_max_gap_minutes"]=round(max_gap,1) if max_gap is not None else None
         rec["extrema_rejected_spikes"]=rejected_nearby
         rec["extrema_day"]=str(target_day)
         rh,_=latest(s.get(V_RH,[])); rec["rh"]=round(rh) if rh is not None else None
         ws,_=latest(s.get(V_WSPD,[])); rec["wind_ms"]=round(ws,1) if ws is not None else None; rec["wind_kmh"]=round(ws*3.6,1) if ws is not None else None
         wd,_=latest(s.get(V_WDIR,[])); rec["wind_dir"]=round(wd) if wd is not None else None
         gd=[v for dt,v,_,_ in s.get(V_GUST,[]) if dt.astimezone(ROME).date()==target_day]
-        rec["gust_ms"]=round(max(gd),1) if gd else None; rec["gust_kmh"]=round(max(gd)*3.6,1) if gd else None
-        rv,_=latest(s.get(V_RAIN,[])); rec["rain_1m"]=round(rv,2) if rv is not None else None; rec["rain_rate"]=round(rv*60,1) if rv is not None else None
-        rd=[v for dt,v,_,_ in s.get(V_RAIN,[]) if dt.astimezone(ROME).date()==target_day]
-        rec["rain_today"]=round(sum(rd),1) if rd else None
+        gust_now,_=latest(s.get(V_GUST,[]))
+        rec["gust_ms"]=round(gust_now,1) if gust_now is not None else None
+        rec["gust_kmh"]=round(gust_now*3.6,1) if gust_now is not None else None
+        rec["gust_day_max_kmh"]=round(max(gd)*3.6,1) if gd else None
+        rec["gust_day_source"]="meteohub_sampled_B11041" if gd else None
+        # B13011 è una quantità sull'intervallo. La richiesta include sia
+        # intervalli da 60 s sia da 3600 s: sommarli insieme doppia le piogge.
+        # Scegliamo la risoluzione più fine presente, deduplicando per timestamp.
+        rain_rows=[]
+        for dt,value,timerange,_ in s.get(V_RAIN,[]):
+            if dt.astimezone(ROME).date()!=target_day or not isinstance(timerange,(list,tuple)) or len(timerange)<3:
+                continue
+            try:
+                indicator,duration=int(timerange[0]),int(timerange[2])
+            except (TypeError,ValueError):
+                continue
+            if indicator in (1,2) and duration in (60,3600):
+                rain_rows.append((dt,value,duration))
+        duration=min((entry[2] for entry in rain_rows),default=None)
+        rain_by_time={dt:value for dt,value,seconds in rain_rows if seconds==60} if duration==60 else {}
+        rain_coverage="partial_or_unverified"
+        if not rain_by_time and duration==3600:
+            # Non avendo campioni da 60 s, usa le sole finestre orarie intere
+            # che terminano dopo la mezzanotte locale; la prima ora resta
+            # esplicitamente fuori perché attraversa il confine del giorno.
+            hourly={dt:value for dt,value,seconds in rain_rows
+                    if seconds==3600 and dt.astimezone(ROME).hour!=0}
+            rain_by_time=hourly
+            if hourly:
+                rain_coverage="hourly_intervals_partial_midnight_boundary"
+        rec["rain_today"]=round(sum(rain_by_time.values()),1) if rain_by_time else None
+        latest_rain=max(rain_rows,key=lambda entry:entry[0]) if rain_rows else None
+        rec["rain_1m"]=round(latest_rain[1],2) if latest_rain and latest_rain[2]==60 else None
+        rec["rain_rate"]=round(latest_rain[1]*(3600/latest_rain[2]),1) if latest_rain else None
+        rec["rain_source"]=f"meteohub_interval_sum_{duration}s" if rain_by_time else None
+        rain_times=sorted(rain_by_time)
+        rain_gap=max(((b-a).total_seconds()/60 for a,b in zip(rain_times,rain_times[1:])),default=None)
+        rec["rain_coverage"]=rain_coverage if rain_by_time else "unavailable"
+        rec["rain_interval_samples"]=len(rain_by_time)
+        rec["rain_max_gap_minutes"]=round(rain_gap,1) if rain_gap is not None else None
         times=[dt for code in DESIRED for dt,*_ in s.get(code,[])]
         last=max(times) if times else None
         rec["last"]=last.isoformat().replace("+00:00","Z") if last else None
@@ -369,6 +409,44 @@ def preserve_missing_stations(result):
                     round(float(row.get("lat")),4),
                     round(float(row.get("lon")),4))
         present = {identifier(row) for row in result["stations"]}
+        previous_by_id = {identifier(row): row for row in previous_rows if isinstance(row, dict)}
+        local_day = result.get("local_day")
+        for row in result["stations"]:
+            old = previous_by_id.get(identifier(row))
+            if not old or old.get("extrema_day") != local_day:
+                continue
+            old_min, old_max = old.get("tmin"), old.get("tmax")
+            try: old_min = float(old_min) if old_min is not None else None
+            except (TypeError, ValueError): old_min = None
+            try: old_max = float(old_max) if old_max is not None else None
+            except (TypeError, ValueError): old_max = None
+            if old_min is not None:
+                row["tmin"] = min(old_min, row["tmin"]) if row.get("tmin") is not None else old_min
+            if old_max is not None:
+                row["tmax"] = max(old_max, row["tmax"]) if row.get("tmax") is not None else old_max
+            if old_min is not None or old_max is not None:
+                row["extrema_source"] = "meteohub_dpcn_sampled+retained_same_day"
+                row["extrema_coverage"] = "partial_or_unverified"
+                row["extrema_samples"] = max(int(old.get("extrema_samples") or 0), int(row.get("extrema_samples") or 0))
+            old_gust = old.get("gust_day_max_kmh")
+            new_gust = row.get("gust_day_max_kmh")
+            try: old_gust = float(old_gust) if old_gust is not None else None
+            except (TypeError, ValueError): old_gust = None
+            try: new_gust = float(new_gust) if new_gust is not None else None
+            except (TypeError, ValueError): new_gust = None
+            if old_gust is not None:
+                row["gust_day_max_kmh"] = max(old_gust, new_gust) if new_gust is not None else old_gust
+                row["gust_day_source"] = "meteohub_sampled_B11041+retained_same_day"
+            old_rain = old.get("rain_today")
+            new_rain = row.get("rain_today")
+            try: old_rain = float(old_rain) if old_rain is not None else None
+            except (TypeError, ValueError): old_rain = None
+            try: new_rain = float(new_rain) if new_rain is not None else None
+            except (TypeError, ValueError): new_rain = None
+            if old_rain is not None:
+                row["rain_today"] = max(old_rain, new_rain) if new_rain is not None else old_rain
+                row["rain_source"] = "meteohub_interval_sum+retained_same_day"
+                row["rain_coverage"] = "partial_or_unverified"
         retained = 0
         for row in previous_rows:
             if not isinstance(row,dict) or not row.get("last"):
