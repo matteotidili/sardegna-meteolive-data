@@ -75,19 +75,6 @@ class MeteoHubRefreshTests(unittest.TestCase):
         self.assertEqual(start.date().isoformat(), '2026-11-02')
         self.assertEqual(start.hour, 21)
 
-    def test_outage_restart_windows_recover_from_local_midnight(self):
-        midnight = datetime(2026, 11, 3, 0, 0, tzinfo=ROME)
-        for minutes in (30, 60, 180, 360, 720):
-            with self.subTest(outage_minutes=minutes):
-                body = body_at(midnight + timedelta(minutes=minutes))
-                self.assertLessEqual(when(body['reftime']['from']), midnight)
-
-    def test_outage_restart_after_local_midnight_includes_previous_evening(self):
-        body = body_at(datetime(2026, 11, 3, 0, 30, tzinfo=ROME))
-        start = when(body['reftime']['from'])
-        self.assertEqual(start.date().isoformat(), '2026-11-02')
-        self.assertEqual(start.hour, 21)
-
 class MeteoHubNotificationTests(unittest.TestCase):
     def test_login_turns_off_success_emails_and_verifies_before_returning(self):
         with patch.dict(M.os.environ,{"METEOHUB_USERNAME":"test-user","METEOHUB_PASSWORD":"test-password"}), \

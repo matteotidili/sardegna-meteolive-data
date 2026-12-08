@@ -38,6 +38,20 @@ class MeteoHubExtremaTests(unittest.TestCase):
         self.assertEqual(row['gust_kmh'], 14.4)
         self.assertEqual((row['tmin'], row['tmax']), (2.0, 8.0))
 
+    def test_daily_temperature_coverage_checks_both_day_edges(self):
+        raw = '\n'.join(json.dumps(item) for item in (
+            record('2026-11-08T23:05:00Z', 2, 0, 0),
+            record('2026-11-08T23:15:00Z', 3, 0, 0),
+            record('2026-11-08T23:25:00Z', 4, 0, 0),
+        )).encode()
+        complete = M.aggregate(raw, now=datetime(2026, 11, 8, 23, 30, tzinfo=timezone.utc))['stations'][0]
+        self.assertEqual(complete['extrema_coverage'], 'sampled_full_window')
+        self.assertEqual((complete['extrema_start_gap_minutes'], complete['extrema_end_gap_minutes']), (5.0, 5.0))
+
+        partial = M.aggregate(json.dumps(record('2026-11-09T10:00:00Z', 2, 0, 0)).encode(),
+                              now=datetime(2026, 11, 9, 10, 5, tzinfo=timezone.utc))['stations'][0]
+        self.assertEqual(partial['extrema_coverage'], 'partial_or_unverified')
+
     def test_same_day_extrema_and_accumulations_survive_incomplete_refresh(self):
         current = M.aggregate(json.dumps(record('2026-11-09T11:00:00Z', 10, 0.1, 1)).encode())
         old = current['stations'][0].copy()

@@ -180,6 +180,15 @@ def aggregate(raw, now=None):
             ((right - left).total_seconds() / 60 for left, right in zip(sample_times, sample_times[1:])),
             default=None,
         )
+        day_start = datetime.combine(local_day_date, datetime.min.time(), ROME)
+        start_gap_minutes = ((sample_times[0] - day_start).total_seconds() / 60
+                             if sample_times else None)
+        end_gap_minutes = ((now - sample_times[-1]).total_seconds() / 60
+                           if sample_times else None)
+        complete_sample_window = (bool(today_temps) and max_gap_minutes is not None
+                                  and max_gap_minutes <= 30
+                                  and start_gap_minutes is not None and 0 <= start_gap_minutes <= 30
+                                  and end_gap_minutes is not None and 0 <= end_gap_minutes <= 30)
         tmin = round(min(today_temps), 1) if today_temps else None
         tmax = round(max(today_temps), 1) if today_temps else None
         rh = fnum(latest(vs[RH])[1], 0, 100)
@@ -210,9 +219,10 @@ def aggregate(raw, now=None):
             # La finestra contiene lo storico richiesto, ma i dati restano
             # estremi campionati: finestre con buchi ampi sono esplicitamente
             # incomplete e non equivalgono a estremi strumentali assoluti.
-            "extrema_coverage": ("sampled_history" if today_temps and max_gap_minutes is not None
-                                 and max_gap_minutes <= 30 else "partial_or_unverified"),
+            "extrema_coverage": "sampled_full_window" if complete_sample_window else "partial_or_unverified",
             "extrema_max_gap_minutes": round(max_gap_minutes, 1) if max_gap_minutes is not None else None,
+            "extrema_start_gap_minutes": round(start_gap_minutes, 1) if start_gap_minutes is not None else None,
+            "extrema_end_gap_minutes": round(end_gap_minutes, 1) if end_gap_minutes is not None else None,
             "wind_kmh": round(wind_ms * 3.6, 1) if wind_ms is not None else None,
             "wind_dir": wdir,
             "gust_kmh": round(gust_ms * 3.6, 1) if gust_ms is not None else None,

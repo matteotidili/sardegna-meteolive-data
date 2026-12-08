@@ -204,7 +204,8 @@ def is_instantaneous(timerange):
         return False
 
 
-def aggregate(raw):
+def aggregate(raw, now=None):
+    now=now or datetime.now(UTC)
     text=unpack(raw).decode("utf-8",errors="replace")
     rows=[]; max_dt=None
     for line in text.splitlines():
@@ -302,8 +303,16 @@ def aggregate(raw):
         rec["extrema_samples"]=len(day_temp_samples)
         sample_times=sorted({dt for dt,_,_,_ in day_samples})
         max_gap=max(((b-a).total_seconds()/60 for a,b in zip(sample_times,sample_times[1:])),default=None)
-        rec["extrema_coverage"]="source_history_window" if td and max_gap is not None and max_gap<=30 else "partial_or_unverified"
+        day_start=datetime(target_day.year,target_day.month,target_day.day,tzinfo=ROME)
+        start_gap=((sample_times[0]-day_start).total_seconds()/60 if sample_times else None)
+        end_gap=((now-sample_times[-1]).total_seconds()/60 if sample_times else None)
+        complete_sample_window=(bool(td) and max_gap is not None and max_gap<=30
+                                and start_gap is not None and 0<=start_gap<=30
+                                and end_gap is not None and 0<=end_gap<=30)
+        rec["extrema_coverage"]="sampled_full_window" if complete_sample_window else "partial_or_unverified"
         rec["extrema_max_gap_minutes"]=round(max_gap,1) if max_gap is not None else None
+        rec["extrema_start_gap_minutes"]=round(start_gap,1) if start_gap is not None else None
+        rec["extrema_end_gap_minutes"]=round(end_gap,1) if end_gap is not None else None
         rec["extrema_rejected_spikes"]=rejected_nearby
         rec["extrema_day"]=str(target_day)
         rh,_=latest(s.get(V_RH,[])); rec["rh"]=round(rh) if rh is not None else None

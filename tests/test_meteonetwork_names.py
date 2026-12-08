@@ -116,6 +116,18 @@ class MeteoNetworkNameTests(unittest.TestCase):
         self.assertEqual(row["extrema_source"], "meteohub_mnw_sampled")
         self.assertEqual(row["extrema_samples"], 3)
         self.assertEqual(row["extrema_day"], "2026-11-09")
+        self.assertEqual(row["extrema_coverage"], "partial_or_unverified")
+
+    def test_mnw_full_sample_coverage_requires_start_and_end_of_day(self):
+        raw = "\n".join(json.dumps(item) for item in (
+            observation(date="2026-11-08T23:05:00Z"),
+            observation(date="2026-11-08T23:15:00Z"),
+            observation(date="2026-11-08T23:25:00Z"),
+        )).encode()
+        result = MNW.aggregate(raw, now=datetime(2026, 11, 8, 23, 30, tzinfo=timezone.utc))
+        row = result["stations"][0]
+        self.assertEqual(row["extrema_coverage"], "sampled_full_window")
+        self.assertEqual((row["extrema_start_gap_minutes"], row["extrema_end_gap_minutes"]), (5.0, 5.0))
 
     def test_no_daily_samples_leaves_extremes_unavailable(self):
         result = aggregate(observation(date="2026-11-08T20:00:00Z"))
