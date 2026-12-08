@@ -203,11 +203,11 @@ def parse_alberti(payload, station=None):
         rain_today=rain_today, rain_rate=field('Rain Rate', 'rain_rate'), rain_48h=None,
     )
 
-    # Reject gross sensor/reset artefacts (e.g. Marina di Olbia: -28.5°C
-    # daily minimum alongside 20.5°C current temperature), keeping other measures.
+    # Reject gross sensor/reset artefacts (e.g. a daily minimum -28.5°C
+    # alongside a current temperature of 20.5°C), keeping other measures.
     for key in ('tmin', 'tmax'):
         value = row[key]
-        if value is not None and (abs(value - temperature) > 40 or (key == 'tmin' and value > temperature + 0.2) or (key == 'tmax' and value < temperature - 0.2)):
+        if value is not None and (abs(value - temperature) > 30 or (key == 'tmin' and value > temperature + 0.2) or (key == 'tmax' and value < temperature - 0.2)):
             row[key] = None
     if station:
         row.update(station)
@@ -883,6 +883,25 @@ def add_sampled_temperature_extremes(rows, retained):
         old_max = number_value(old.get('tmax')) if same_day else None
         direct_min = number_value(row.get('tmin'))
         direct_max = number_value(row.get('tmax'))
+        rejected_anomalies = []
+        for field, value in (('tmin', direct_min), ('tmax', direct_max)):
+            if value is None or temp is None:
+                continue
+            inconsistent = (abs(value - temp) > 30
+                            or (field == 'tmin' and value > temp + 0.2)
+                            or (field == 'tmax' and value < temp - 0.2))
+            if inconsistent:
+                if field == 'tmin':
+                    direct_min = None
+                else:
+                    direct_max = None
+                rejected_anomalies.append(field)
+        if temp is not None and old_min is not None and (abs(old_min - temp) > 30 or old_min > temp + 0.2):
+            old_min = None
+            rejected_anomalies.append('retained_tmin')
+        if temp is not None and old_max is not None and (abs(old_max - temp) > 30 or old_max < temp - 0.2):
+            old_max = None
+            rejected_anomalies.append('retained_tmax')
         if temp is None and direct_min is None and direct_max is None:
             continue
         is_new_sample = temp is not None and (old_stamp is None or observed > old_stamp)
@@ -918,6 +937,8 @@ def add_sampled_temperature_extremes(rows, retained):
             row['extrema_gap_minutes'] = round(gap_minutes, 1) if gap_minutes is not None else None
             row['tmin_provisional'] = direct_min is None and old_min is None
             row['tmax_provisional'] = direct_max is None and old_max is None
+        if rejected_anomalies:
+            row['extrema_anomaly_fields'] = sorted(set(rejected_anomalies))
 
 
 def parse_datetime(value):

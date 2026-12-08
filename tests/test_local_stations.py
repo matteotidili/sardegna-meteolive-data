@@ -56,6 +56,17 @@ class LocalStationsTests(unittest.TestCase):
         self.assertEqual(row['extrema_source'], 'provider_reported_daily')
         self.assertEqual(row['extrema_coverage'], 'provider_daily_values')
 
+    def test_implausible_same_day_weatherlink_extreme_is_not_retained(self):
+        row = dict(station_id='marina-olbia-weatherlink', last='2026-12-08T10:52:00Z',
+                   temp=11.9, tmin=-26.7, tmax=12.7)
+        old = dict(station_id='marina-olbia-weatherlink', last='2026-12-08T10:42:00Z',
+                   temp=10.8, tmin=-26.7, tmax=12.2, extrema_day='2026-12-08')
+        collector.add_sampled_temperature_extremes([row], {row['station_id']: old})
+        self.assertEqual(row['tmin'], 11.9)
+        self.assertEqual(row['tmax'], 12.7)
+        self.assertTrue(row['tmin_provisional'])
+        self.assertIn('retained_tmin', row['extrema_anomaly_fields'])
+
     def test_previous_day_extremes_are_not_carried_into_a_new_civil_day(self):
         row = dict(station_id='station-a', last='2026-11-19T00:05:00Z', temp=15.0,
                    tmin=None, tmax=None)
