@@ -99,8 +99,8 @@ def pick(groups, group, fields, now):
     return None, None
 
 
-def history_temperatures(values, begin, now):
-    """Valori validi del giorno civile, con timestamp UTC e unità originali."""
+def history_temperature_samples(values, begin, now):
+    """Campioni validi del giorno civile, con timestamp UTC originale."""
     if not isinstance(values, dict) or not isinstance(values.get("list"), dict):
         return []
     unit = str(values.get("unit") or "").strip().lower()
@@ -115,8 +115,17 @@ def history_temperatures(values, begin, now):
         if fahrenheit:
             temp = (temp - 32) * 5 / 9
         if -60 <= temp <= 65:
-            readings.append(temp)
+            readings.append((int(stamp), temp))
     return readings
+
+
+def history_temperatures(values, begin, now):
+    """Valori di temperatura validi del giorno civile, convertiti in °C."""
+    return [temp for _, temp in history_temperature_samples(values, begin, now)]
+
+
+def utc_stamp(stamp):
+    return datetime.fromtimestamp(stamp, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def history_gusts_kmh(values, begin, now):
@@ -153,11 +162,10 @@ def history_max_gap_minutes(values, begin, now):
 
 
 def daily_temperature_extremes(keys, locator, now):
-    """Estremi campionati e diagnostica dei campi min/max nativi.
+    """Estremi campionati e timestamp originale dei campioni che li definiscono.
 
-    La documentazione Ecowitt elenca temperature_low/high, ma la descrizione
-    dei campi outdoor è ambigua: non usarli come estremi ufficiali prima del
-    confronto con la sorgente originale. Una sola interrogazione dello storico.
+    I campi outdoor temperature_low/high descrivono estremi del punto di
+    rugiada, non della temperatura dell'aria. Una sola interrogazione storico.
     """
     current = datetime.fromtimestamp(now, timezone.utc)
     day = current.astimezone(ROME).date()
@@ -170,16 +178,15 @@ def daily_temperature_extremes(keys, locator, now):
         temp_unitid=1, wind_speed_unitid=6,
     )
     outdoor = ((data or {}).get("outdoor") or {})
-    readings = history_temperatures(outdoor.get("temperature"), begin, now)
-    if not readings:
+    samples = history_temperature_samples(outdoor.get("temperature"), begin, now)
+    if not samples:
         return None
-    lows = history_temperatures(outdoor.get("temperature_low"), begin, now)
-    highs = history_temperatures(outdoor.get("temperature_high"), begin, now)
+    readings = [temp for _, temp in samples]
     max_gap = history_max_gap_minutes(outdoor.get("temperature"), begin, now)
     candidate = {
-        "temperature_low": round(min(lows), 1) if lows else None,
-        "temperature_high": round(max(highs), 1) if highs else None,
-        "low_samples": len(lows), "high_samples": len(highs),
+        "temperature_low_high_ignored": "outdoor_dew_point_extrema",
+        "sample_min_at_utc": utc_stamp(min(samples, key=lambda x: x[1])[0]),
+        "sample_max_at_utc": utc_stamp(max(samples, key=lambda x: x[1])[0]),
         "max_gap_minutes": round(max_gap, 1) if max_gap is not None else None,
     }
     gusts = history_gusts_kmh(((data or {}).get("wind") or {}).get("wind_gust"), begin, now)
@@ -191,10 +198,13 @@ def daily_temperature_extremes(keys, locator, now):
 def merge_daily_extrema(obs, previous, extrema, local_day):
     """Non perdere estremi già osservati nello stesso giorno civile."""
     low_values, high_values = [], []
+    low_times, high_times = [], []
     if extrema:
         low, high, samples, candidate = extrema
         low_values.append(low)
         high_values.append(high)
+        low_times.append((low, candidate.get("sample_min_at_utc")))
+        high_times.append((high, candidate.get("sample_max_at_utc")))
         obs["extrema_samples"] = samples
         obs["extrema_native_candidate"] = candidate
         obs["extrema_source"] = "ecowitt_history_5min"
@@ -208,8 +218,10 @@ def merge_daily_extrema(obs, previous, extrema, local_day):
         older_min, older_max = number(previous.get("tmin")), number(previous.get("tmax"))
         if older_min is not None and -60 <= older_min <= 65:
             low_values.append(older_min)
+            low_times.append((older_min, previous.get("extrema_sampled_min_at_utc")))
         if older_max is not None and -60 <= older_max <= 65:
             high_values.append(older_max)
+            high_times.append((older_max, previous.get("extrema_sampled_max_at_utc")))
         if (low_values or high_values) and not extrema:
             obs["extrema_source"] = "last_valid_today"
             obs["tmin_provisional"] = bool(low_values)
@@ -221,12 +233,20 @@ def merge_daily_extrema(obs, previous, extrema, local_day):
             current_temp = number(obs.get("temp"))
             if current_temp is not None:
                 low_values.append(current_temp)
+                low_times.append((current_temp, obs.get("last")))
         if high_values:
             current_temp = number(obs.get("temp"))
             if current_temp is not None:
                 high_values.append(current_temp)
+                high_times.append((current_temp, obs.get("last")))
     obs["tmin"] = round(min(low_values), 1) if low_values else None
     obs["tmax"] = round(max(high_values), 1) if high_values else None
+    obs["extrema_sampled_min_at_utc"] = next(
+        (stamp for value, stamp in low_times if round(value, 1) == obs["tmin"] and stamp), None
+    )
+    obs["extrema_sampled_max_at_utc"] = next(
+        (stamp for value, stamp in high_times if round(value, 1) == obs["tmax"] and stamp), None
+    )
     obs["extrema_day"] = local_day
     if extrema:
         obs["extrema_max_gap_minutes"] = (extrema[3] or {}).get("max_gap_minutes")
