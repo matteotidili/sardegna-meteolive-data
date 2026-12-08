@@ -315,6 +315,44 @@ class DesuloTests(unittest.TestCase):
 
 
 
+class BittiTests(unittest.TestCase):
+    now = datetime(2026, 12, 8, 11, 40, tzinfo=timezone.utc)
+
+    def page(self, name='Bitti (NU)', stamp='2026-12-08 12:35:13', gust='6.6'):
+        header = ['Stazione', 'Quota', 'Data', 'Temp [C]', 'Min [C]', 'Max [C]',
+                  'Ur [%]', 'Dp [C]', 'Vento [km/h]', 'Dir', 'Raffica [km/h]',
+                  'Pg [mm]', 'Pm [mm]']
+        values = [name, '550', stamp, '10.8', '1.5', '10.8', '70', '5.4',
+                  '0', 'WSW', gust, '0.3', '3.3']
+        def tr(items, tag):
+            return '<tr>' + ''.join(f'<{tag}>{v}</{tag}>' for v in items) + '</tr>'
+        return '<table>' + tr(header, 'th') + tr(values, 'td') + '</table>'
+
+    def test_source_values_and_original_time(self):
+        row = collector.parse_bitti(self.page(), self.now)
+        self.assertEqual(row['station_id'], 'bitti-sardegna-clima')
+        self.assertEqual(row['last'], '2026-12-08T11:35:13+00:00')
+        self.assertEqual((row['temp'], row['tmin'], row['tmax']), (10.8, 1.5, 10.8))
+        self.assertEqual((row['rh'], row['dewpoint'], row['wind_kmh'], row['wind_dir']), (70, 5.4, 0, 247.5))
+        self.assertEqual((row['gust_day_max_kmh'], row['rain_today']), (6.6, 0.3))
+        self.assertIsNone(row['pressure_hpa'])
+        self.assertIsNone(row['rain_rate'])
+
+    def test_missing_value_not_zero_and_changed_identity_rejected(self):
+        self.assertIsNone(collector.parse_bitti(self.page(gust=''), self.now)['gust_kmh'])
+        with self.assertRaises(ValueError):
+            collector.parse_bitti(self.page(name='Bitti Agro (NU)'), self.now)
+        with self.assertRaises(ValueError):
+            collector.parse_bitti(self.page(stamp='2026-12-07 12:35:13'), self.now)
+        with self.assertRaises(ValueError):
+            collector.parse_bitti(self.page().replace('Min [C]', 'Different'), self.now)
+
+    def test_summer_timezone(self):
+        row = collector.parse_bitti(self.page(stamp='2026-07-08 12:35:13'),
+                                    datetime(2026, 7, 8, 10, 40, tzinfo=timezone.utc))
+        self.assertEqual(row['last'], '2026-07-08T10:35:13+00:00')
+
+
 class AdditionalPublicStationsTests(unittest.TestCase):
     def test_tonara_uses_observation_time(self):
         row = collector.parse_tonara(dict(updatedAt='2026-11-18T19:30:32+01:00', fetchedAt='2026-11-18T20:00:00+01:00', tempC=13.6, gustKmh=59.5))

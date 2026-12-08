@@ -531,6 +531,94 @@ def compass_degrees(text):
     return labels.index(text) * 22.5 if text in labels else None
 
 
+BITTI_URL = 'https://meteobitti.altervista.org/wxindex.php'
+SARDEGNA_CLIMA_TABLE_URL = 'https://www.sardegna-clima.it/applicazioni/tableSardClima_totale_tmp.php'
+
+
+class StationTableRows(HTMLParser):
+    """Preserve empty cells and column boundaries in public HTML tables."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.rows = []
+        self.row = None
+        self.cell = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == 'tr':
+            self.row = []
+            self.cell = None
+        elif tag in ('td', 'th') and self.row is not None:
+            self.cell = []
+
+    def handle_data(self, data):
+        if self.cell is not None:
+            self.cell.append(data)
+
+    def handle_endtag(self, tag):
+        if tag in ('td', 'th') and self.row is not None and self.cell is not None:
+            self.row.append(' '.join(''.join(self.cell).split()))
+            self.cell = None
+        elif tag == 'tr' and self.row is not None:
+            self.rows.append(self.row)
+            self.row = None
+            self.cell = None
+
+
+def parse_bitti(page, now=None):
+    """Read Bitti only, with source-reported daily extrema and original time."""
+    parser = StationTableRows()
+    parser.feed(page)
+    expected = ['Stazione', 'Quota', 'Data', 'Temp [C]', 'Min [C]', 'Max [C]',
+                'Ur [%]', 'Dp [C]', 'Vento [km/h]', 'Dir', 'Raffica [km/h]',
+                'Pg [mm]', 'Pm [mm]']
+    if not any([re.sub(r'\s+', '', x).casefold() for x in row] ==
+               [re.sub(r'\s+', '', x).casefold() for x in expected]
+               for row in parser.rows):
+        raise ValueError('Sardegna Clima: unrecognized table columns')
+    matches = [row for row in parser.rows if row and
+               re.fullmatch(r'Bitti\s*\(NU\)', row[0], re.I)]
+    if len(matches) != 1 or len(matches[0]) != len(expected):
+        raise ValueError('Bitti: unique station row unavailable')
+    row = matches[0]
+    if number_value(row[1]) != 550:
+        raise ValueError('Bitti: station elevation changed')
+    observed = datetime.strptime(row[2], '%Y-%m-%d %H:%M:%S').replace(
+        tzinfo=ZoneInfo('Europe/Rome')).astimezone(timezone.utc)
+    now = now or datetime.now(timezone.utc)
+    if observed > now + timedelta(minutes=5) or now - observed > timedelta(minutes=90):
+        raise ValueError('Bitti: observation timestamp outside freshness window')
+    def bounded(index, lo, hi):
+        value = number_value(row[index])
+        return value if value is not None and lo <= value <= hi else None
+    temp = bounded(3, -60, 65)
+    if temp is None:
+        raise ValueError('Bitti: outdoor temperature unavailable')
+    tmin, tmax = bounded(4, -60, 65), bounded(5, -60, 65)
+    if tmin is not None and tmin > temp + 0.2:
+        tmin = None
+    if tmax is not None and tmax < temp - 0.2:
+        tmax = None
+    # The source station dashboard identifies the table gust as daily maximum.
+    gust = bounded(10, 0, 360)
+    # Coordinates are the Linea Meteo station 936 metadata, not ARPAS Bitti.
+    return dict(station_id='bitti-sardegna-clima', name='Bitti',
+                lat=40.491667, lon=9.398611, elev=550,
+                source_url=BITTI_URL, data_source_url=SARDEGNA_CLIMA_TABLE_URL,
+                observation_type='Meteo Bitti · Sardegna Clima · Davis Vantage Vue',
+                location_precision='provider_reported',
+                last=observed.isoformat(), temp=temp, tmin=tmin, tmax=tmax,
+                rh=bounded(6, 0, 100), dewpoint=bounded(7, -80, 65),
+                wind_kmh=bounded(8, 0, 250), wind_dir=compass_degrees(row[9]),
+                gust_kmh=gust, gust_day_max_kmh=gust,
+                gust_day_source='provider_reported_daily' if gust is not None else None,
+                rain_today=bounded(11, 0, 2000), rain_rate=None, rain_48h=None,
+                pressure_hpa=None)
+
+
+def fetch_bitti():
+    return parse_bitti(public_html(SARDEGNA_CLIMA_TABLE_URL))
+
+
 def parse_tonara(p):
     observed = datetime.fromisoformat(p['updatedAt'].replace('Z', '+00:00'))
     if observed.tzinfo is None:
@@ -1034,7 +1122,7 @@ def collect(sources, previous):
         row['gust_day_max_at'] = peak_at
         row['gust_day'] = today
     print(f'Refreshed {fresh}/{len(sources)} stations; {len(failures)} provider(s) failed after retries')
-    return dict(source='Stazioni amatoriali · WeatherLink / Ecowitt / Panoramicams / Domusnovas Meteo / OroseiMeteo / QuartuMeteo / TonaraMeteo / LaconiMeteo / SerramannaMeteo / MeanaSardoMeteo',
+    return dict(source='Stazioni amatoriali · Sardegna Clima / WeatherLink / Ecowitt / Panoramicams / Domusnovas Meteo / OroseiMeteo / QuartuMeteo / TonaraMeteo / LaconiMeteo / SerramannaMeteo / MeanaSardoMeteo',
                 generated_at=datetime.now(timezone.utc).isoformat(), stations=rows, errors=failures)
 
 
@@ -1043,7 +1131,7 @@ def main():
         previous = json.loads(OUTPUT.read_text())
     except (OSError, ValueError):
         previous = {}
-    payload = collect([('domusnovas-meteo', fetch_domusnovas), ('liceo-alberti-cagliari', fetch_alberti), ('geremeas-weatherlink', fetch_geremeas), ('olbia-weatherlink', fetch_olbia), ('porto-rafael-weatherlink', fetch_porto_rafael), ('monte-lusei-weatherlink', fetch_lusei), ('collinas-weatherlink', fetch_collinas), ('costa-corallina-weatherlink', fetch_corallina), ('uta-weatherlink', fetch_uta), ('iglesias-marco-polo-ecowitt', fetch_iglesias), ('quartu-quartumeteo', fetch_quartumeteo), ('desulo-bakumeteo', fetch_desulo), ('villacidro-meteoman', fetch_meteoman), ('decimomannu-meteoproject', fetch_decimomannu), ('siniscola-la-caletta', fetch_caletta), ('alghero-punta-negra', fetch_punta_negra), ('sant-antioco', fetch_sant_antioco), ('isola-rossa', fetch_isola_rossa)] + [(station['station_id'], lambda station=station: fetch_panoramicams(station)) for station in PANORAMICAMS_STATIONS] + [('tonarameteo', fetch_tonara), ('laconimeteo', fetch_laconi), ('serramannameteo', fetch_serramanna), ('meanasardometeo-peldu-murone', fetch_meana), ('meanasardometeo-nolza', fetch_nolza), ('meanasardometeo-santelias', fetch_santelias)] + [('oroseimeteo-' + key, lambda key=key: fetch_oroseimeteo(key)) for key in OROSEIMETEO_STATIONS], previous)
+    payload = collect([('domusnovas-meteo', fetch_domusnovas), ('liceo-alberti-cagliari', fetch_alberti), ('geremeas-weatherlink', fetch_geremeas), ('olbia-weatherlink', fetch_olbia), ('porto-rafael-weatherlink', fetch_porto_rafael), ('monte-lusei-weatherlink', fetch_lusei), ('collinas-weatherlink', fetch_collinas), ('costa-corallina-weatherlink', fetch_corallina), ('uta-weatherlink', fetch_uta), ('iglesias-marco-polo-ecowitt', fetch_iglesias), ('quartu-quartumeteo', fetch_quartumeteo), ('desulo-bakumeteo', fetch_desulo), ('bitti-sardegna-clima', fetch_bitti), ('villacidro-meteoman', fetch_meteoman), ('decimomannu-meteoproject', fetch_decimomannu), ('siniscola-la-caletta', fetch_caletta), ('alghero-punta-negra', fetch_punta_negra), ('sant-antioco', fetch_sant_antioco), ('isola-rossa', fetch_isola_rossa)] + [(station['station_id'], lambda station=station: fetch_panoramicams(station)) for station in PANORAMICAMS_STATIONS] + [('tonarameteo', fetch_tonara), ('laconimeteo', fetch_laconi), ('serramannameteo', fetch_serramanna), ('meanasardometeo-peldu-murone', fetch_meana), ('meanasardometeo-nolza', fetch_nolza), ('meanasardometeo-santelias', fetch_santelias)] + [('oroseimeteo-' + key, lambda key=key: fetch_oroseimeteo(key)) for key in OROSEIMETEO_STATIONS], previous)
     OUTPUT.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n')
     for row in payload['stations']:
         print(row['station_id'], row['last'])
