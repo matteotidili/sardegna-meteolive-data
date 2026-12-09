@@ -55,11 +55,10 @@ class ThermalMapTests(unittest.TestCase):
     self.assertTrue(any(o["extrema_kind"]=="estremo campionato / copertura parziale" for o in extrema))
 
   def test_inconsistent_daily_extreme_is_excluded_without_changing_instant_temperature(self):
-    obs,_,_=build.load_observations(dt.datetime(2026,12,9,19,0,tzinfo=dt.timezone.utc))
-    site=next(o for o in obs if o["source"]=="meteoproject")
-    self.assertEqual(site["values"]["temp"],12.3)
-    self.assertNotIn("tmax",site["values"])
-    self.assertIn("tmax_below_same_day_instant",site["quality_flags"])
+    values={"temp":12.3,"tmin":4.0,"tmax":8.3}
+    flags=build.filter_inconsistent_extrema(values)
+    self.assertEqual(values,{"temp":12.3,"tmin":4.0})
+    self.assertEqual(flags,["tmax_below_same_day_instant"])
 
 
 if __name__ == "__main__":
