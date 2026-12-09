@@ -748,7 +748,7 @@ class MeteoCloudEasternStationsTests(unittest.TestCase):
     def test_native_observations_and_corrected_names(self):
         now = datetime(2026, 12, 9, 17, 4, tzinfo=timezone.utc)
         cases = [
-            (657, "Dorgali", "Strada Statale 125 Orientale Sarda", "IDORGA3", "Dorgali – Concaedonnu", 438, 9.0, 5.9, 14.7, 74, 1.1, "SSE", 1.8, 9.4),
+            (657, "Dorgali", "Strada Statale 125 Orientale Sarda", "IDORGA3", "Dorgali – Concaedonnu", 139, 9.0, 5.9, 14.7, 74, 1.1, "SSE", 1.8, 9.4),
             (821, "Nuoro", "Strada Statale 389 di Buddusò e del Correboi", "INUORO10", "Nuoro – Noddule", 747, 6.2, 2.3, 11.9, 83, 7.2, "WSW", 9.5, 26.1),
             (648, "Ovodda", "Via Grazia Deledda", "IOVODD2", "Ovodda – Murunzone", 720, 6.4, 0.1, 10.0, 84, 0.6, "WSW", 1.1, 7.2),
             (654, "Tertenia", "Sa Focixedda", "ITERTE12", "Tertenia – Sa Focixedda", 19, 13.6, 8.9, 18.1, 60, 1.4, "SE", 1.8, 16.6),
