@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2e99af0afb57dd0878a3522ecfe599eab50b9602
+          ref: bcc1bbf96775109d507fa07e81bd279e86b0d2cf
       - name: Run local collector tests
         run: python -m unittest discover -s tests -p test_local_stations.py -v
       - name: Verify live observations
@@ -25,5 +25,5 @@ jobs:
               add_sampled_temperature_extremes([row], {})
               print('LIVE',json.dumps(row,ensure_ascii=False),flush=True)
           with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-              list(pool.map(check,[631,641,822,662,660,628,629,644,826,823]))
+              list(pool.map(check,[631,641,822,662,660,629,644,826,823]))
           PY
