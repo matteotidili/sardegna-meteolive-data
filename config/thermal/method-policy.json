@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "validated_dates": ["2026-12-08", "2026-12-09"],
+  "selection": {
+    "temp": "regression_kriging_idw",
+    "tmin": "ordinary_kriging",
+    "tmax": "regression_kriging_ordinary"
+  },
+  "weighted_spatial_block_cv": {
+    "temp": {
+      "idw_mae_c": 2.714,
+      "selected_mae_c": 0.706,
+      "selected_rmse_c_by_day": [0.999, 0.826],
+      "validation_count": 328
+    },
+    "tmin": {
+      "idw_mae_c": 2.330,
+      "selected_mae_c": 2.140,
+      "selected_rmse_c_by_day": [2.966, 2.570],
+      "validation_count": 351
+    },
+    "tmax": {
+      "idw_mae_c": 2.334,
+      "selected_mae_c": 0.942,
+      "selected_rmse_c_by_day": [1.228, 1.362],
+      "validation_count": 351
+    }
+  },
+  "limitations": [
+    "Only two calendar dates are presently available in the repository history for this validation; this is not multi-regime validation.",
+    "The two samples are consecutive operational days and can share network and synoptic biases.",
+    "Bau Mandara is not reliably predicted when withheld as a spatial block; keep the local minimum visibly observation-supported and flag surrounding extrapolation as lower confidence."
+  ]
+}
