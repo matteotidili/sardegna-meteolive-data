@@ -69,6 +69,22 @@ def norm_name(s):
     return re.sub(r"[^a-z0-9]+", " ", s).strip()
 
 
+def filter_inconsistent_extrema(values):
+    """Remove only daily extrema that contradict a same-day instant reading."""
+    flags = []
+    if "temp" in values:
+        if "tmin" in values and values["tmin"] > values["temp"] + 0.2:
+            values.pop("tmin")
+            flags.append("tmin_above_same_day_instant")
+        if "tmax" in values and values["tmax"] < values["temp"] - 0.2:
+            values.pop("tmax")
+            flags.append("tmax_below_same_day_instant")
+    if "tmin" in values and "tmax" in values and values["tmin"] > values["tmax"]:
+        values.pop("tmin"); values.pop("tmax")
+        flags.append("daily_extrema_order_invalid")
+    return flags
+
+
 def load_observations(now=None):
     now = now or dt.datetime.now(dt.timezone.utc)
     local_day = now.astimezone(ROME).date().isoformat()
@@ -101,16 +117,8 @@ def load_observations(now=None):
                     # SYNOP extrema describe coded intervals, not a local civil day.
                     continue
                 values[variable] = value
-            # A same-day maximum cannot be below a later reported instantaneous
-            # temperature, and a minimum cannot be above it. Exclude only the
-            # inconsistent extremum while preserving the original instant value.
-            if "temp" in values:
-                if "tmin" in values and values["tmin"]>values["temp"]+0.2:
-                    values.pop("tmin");quality_flags.append("tmin_above_same_day_instant")
-                if "tmax" in values and values["tmax"]<values["temp"]-0.2:
-                    values.pop("tmax");quality_flags.append("tmax_below_same_day_instant")
-            if "tmin" in values and "tmax" in values and values["tmin"]>values["tmax"]:
-                values.pop("tmin");values.pop("tmax");quality_flags.append("daily_extrema_order_invalid")
+            # Keep the raw instant while excluding only contradictory extrema.
+            quality_flags.extend(filter_inconsistent_extrema(values))
             if not values:
                 continue
             extrema_source = str(raw.get("extrema_source") or raw.get("tmin_source") or raw.get("tmax_source") or "")
