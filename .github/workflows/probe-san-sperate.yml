@@ -1,4 +1,4 @@
-name: Diagnostica MeteoCloud 813
+name: Diagnostica MeteoCloud 810
 on:
   push:
     branches: ['diagnostic/san-sperate-source']
@@ -27,7 +27,7 @@ jobs:
                   if tag in ('script','style'): self.hidden=max(0,self.hidden-1)
               def handle_data(self,data):
                   if not self.hidden and data.strip(): self.parts.append(data.strip())
-          for url in ['https://www.meteocloud.it/rete/popup/popupdati.php?a=813&tc=c&lang=it','https://meteocloud.it/rete/popup/popupdati.php?a=813&tc=c&lang=it']:
+          for url in ['https://www.meteocloud.it/rete/popup/popupdati.php?a=810&tc=c&lang=it','https://meteocloud.it/rete/popup/popupdati.php?a=810&tc=c&lang=it']:
               try:
                   req=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0 (compatible; SardegnaMeteoLive)','Accept-Language':'it-IT,it;q=0.9','Cache-Control':'no-cache'})
                   with urllib.request.urlopen(req,timeout=25) as r:
@@ -35,7 +35,7 @@ jobs:
                       p=Page();p.feed(raw)
                       print('PAGE',r.status,r.geturl())
                       print('VISIBLE', ' '.join(p.parts)[:18000])
-                      print('LINKS',p.links[:100])
+                      print('LINKS',p.links[:100]); print('METADATA', '\n'.join(x.strip() for x in raw.splitlines() if any(t in x.lower() for t in ('geo.position','latitude','longitude','coordinates','station_lat','station_lon','maps.google','openstreetmap','application/ld+json','data-lat','data-lon')))[:12000])
                       print('RELEVANT HTML', '\n'.join(x.strip() for x in raw.splitlines() if any(t in x.lower() for t in ('fetch(', 'ajax', '.json', '.php', 'latitud', 'longitud', 'altitud', 'iframe', 'timestamp', 'arbus', 'flumini', 'ecowitt')))[:24000])
               except Exception as e: print('ERROR',url,type(e).__name__,str(e)[:250])
           PY
