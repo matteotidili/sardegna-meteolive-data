@@ -44,7 +44,7 @@ jobs:
         run: python scripts/thermal_maps/build.py
       - name: Pubblica soltanto se le osservazioni sono cambiate
         run: |
-          if git diff --quiet -- data/thermal; then
+          if [ -z "$(git status --porcelain --untracked-files=all -- data/thermal)" ]; then
             echo 'Nessuna variazione utile nei dati termici.'
             exit 0
           fi
