@@ -622,5 +622,33 @@ class MeteoCloudGuspiniTests(unittest.TestCase):
         self.assertEqual(row['temp'], 0)
 
 
+class MeteoCloudCarboniaTests(unittest.TestCase):
+    now = datetime(2026, 12, 9, 16, 19, tzinfo=timezone.utc)
+
+    def test_three_distinct_stations_and_native_values(self):
+        cases = [
+            (630, 'Via Sapri', 'ICARBO18', '17:15:16', 6.7, 16.3, 71, 0.0, 'W', 0.0, 0.0, 0.0, 72),
+            (803, 'Via San Gennaro', 'ICARBO51', '17:14:49', 8.6, 16.9, 75, 14.2, 'SSE', 29.3, 38.9, 0.0, 115),
+            (802, 'Via Caprera', 'ISARDEGN71', '17:14:00', 5.5, 16.4, 68, 13.7, 'NW', 23.8, 36.7, 1.52, 83),
+        ]
+        for key, street, pws, stamp, low, high, rh, wind, direction, gust, peak, rain, elev in cases:
+            with self.subTest(key=key):
+                page = (f'Carbonia — {street} Italy · Sardegna {elev} m s.l.m. '
+                        f'2026-12-09 {stamp} (UTC+1) {pws} Dati Forniti da: Wunderground ONLINE '
+                        f'Temperatura 13.3 °C ▼ {low} °C 02:20:00 ▲ {high} °C 13:15:00 '
+                        f'Umidità {rh} % Pressione 1024.38 hPa Vento {wind} Km/h Dir.Attuale: {direction} '
+                        f'Raff.: {gust} Km/h Max Raff.: {peak} Km/h 16:44:18 '
+                        f'Pioggia Giorn. {rain} mm Rain Rate: 0.00 mm/h DEW POINT 8.9 °C')
+                row = collector.parse_meteocloud(page, key, self.now)
+                self.assertEqual(row['station_id'], f'carbonia-meteocloud-{key}')
+                self.assertEqual(row['name'], f'Carbonia – {street}')
+                self.assertEqual((row['temp'], row['tmin'], row['tmax'], row['rh']), (13.3, low, high, rh))
+                self.assertEqual((row['wind_kmh'], row['gust_kmh'], row['gust_day_max_kmh'], row['rain_today']), (wind, gust, peak, rain))
+                self.assertEqual(row['elev'], elev)
+                self.assertEqual(row['last'], '2026-12-09T16:' + stamp[3:] + '+00:00')
+                with self.assertRaises(ValueError):
+                    collector.parse_meteocloud(page.replace(pws, 'OTHERSTATION'), key, self.now)
+
+
 if __name__ == '__main__':
     unittest.main()
