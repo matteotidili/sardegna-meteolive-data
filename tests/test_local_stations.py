@@ -522,5 +522,38 @@ class CalettaTests(unittest.TestCase):
         with self.assertRaises(ValueError): collector.parse_caletta('Vento Attuale:2.9 kts')
 
 
+
+class SanSperateTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 12, 9, 13, 16, tzinfo=timezone.utc)
+        self.data = dict(updated='2026-12-09 14.15', status='online', T=15.9,
+                         H=69, D=10.2, P=1024.21, W=2.88, G=9.37, B=295,
+                         minT='1.3', maxT='16.1', maxG='9.4',
+                         totalR='0.000', RR=0)
+
+    def test_native_observation_and_daily_extrema(self):
+        row = collector.parse_san_sperate(self.data, self.now)
+        self.assertEqual(row['last'], '2026-12-09T13:15:00+00:00')
+        self.assertEqual((row['temp'], row['tmin'], row['tmax']), (15.9, 1.3, 16.1))
+        self.assertEqual((row['gust_kmh'], row['gust_day_max_kmh']), (9.37, 9.4))
+        self.assertEqual(row['rain_today'], 0)
+        self.assertIsNone(row['rain_48h'])
+
+    def test_stale_and_offline_rejected(self):
+        with self.assertRaises(ValueError):
+            collector.parse_san_sperate(dict(self.data, updated='2026-12-08 14.15'), self.now)
+        with self.assertRaises(ValueError):
+            collector.parse_san_sperate(dict(self.data, status='offline'), self.now)
+
+    def test_cross_midnight_does_not_import_previous_daily_extrema(self):
+        row = collector.parse_san_sperate(
+            dict(self.data, updated='2026-12-09 23.55'),
+            datetime(2026, 12, 9, 23, 10, tzinfo=timezone.utc))
+        self.assertIsNone(row['tmin'])
+        self.assertIsNone(row['tmax'])
+        self.assertIsNone(row['rain_today'])
+        self.assertIsNone(row['gust_day_max_kmh'])
+
+
 if __name__ == '__main__':
     unittest.main()
