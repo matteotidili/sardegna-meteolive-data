@@ -1,4 +1,4 @@
-name: Diagnostica sette nuove stazioni MeteoCloud
+name: Test integrazione sette nuove stazioni MeteoCloud
 on:
   push:
     branches: ['diagnostic/san-sperate-source']
@@ -10,42 +10,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Inspect public observation pages
+      - uses: actions/checkout@v4
+        with:
+          ref: fd40cb7316173859472d9119564e26e85ce0e013
+      - name: Run local collector tests
+        run: python -m unittest discover -s tests -p test_local_stations.py -v
+      - name: Verify live observations
         run: |
           python - <<'PY'
-          import urllib.request, re, concurrent.futures
-          from html.parser import HTMLParser
-          class Page(HTMLParser):
-              def __init__(self):
-                  super().__init__(convert_charrefs=True)
-                  self.parts=[]; self.hidden=0
-              def handle_starttag(self,tag,attrs):
-                  if tag in ('script','style'): self.hidden+=1
-              def handle_endtag(self,tag):
-                  if tag in ('script','style'): self.hidden=max(0,self.hidden-1)
-              def handle_data(self,data):
-                  if not self.hidden and data.strip(): self.parts.append(data.strip())
-          def fetch(url):
-              req=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0 (compatible; SardegnaMeteoLive)','Accept-Language':'it-IT,it;q=0.9','Cache-Control':'no-cache'})
-              with urllib.request.urlopen(req,timeout=25) as r:
-                  return r.read(2000000).decode(r.headers.get_content_charset() or 'utf-8','replace')
-          def inspect(key):
-              try:
-                  raw=fetch(f'https://www.meteocloud.it/rete/popup/popupdati.php?a={key}&tc=c&lang=it')
-                  p=Page();p.feed(raw)
-                  visible=' '.join(p.parts)
-                  print('OBS',key,visible[:3200],flush=True)
-                  print('META',key, '\n'.join(x.strip() for x in raw.splitlines() if any(t in x.lower() for t in ('geo.position','latitude','longitude','coordinates','station_lat','station_lon','maps.google','openstreetmap','application/ld+json','data-lat','data-lon')))[:8000],flush=True)
-                  match=re.search(r'wunderground\.com/dashboard/pws/([A-Za-z0-9]+)',raw,re.I)
-                  if match:
-                      pws=match[1]
-                      try:
-                          w=fetch('https://www.wunderground.com/dashboard/pws/'+pws)
-                          pp=Page();pp.feed(w)
-                          print('WU',key,pws,' '.join(pp.parts)[:1800],flush=True)
-                          print('WUMETA',key, re.findall(r'.{0,80}(?:"latitude"|"longitude"|"lat"|"lon"|"geoCode"|"stationId").{0,100}',w)[:30],flush=True)
-                      except Exception as e: print('WUERROR',key,type(e).__name__,str(e)[:200],flush=True)
-              except Exception as e: print('ERROR',key,type(e).__name__,str(e)[:200],flush=True)
+          import json, concurrent.futures
+          from scripts.update_local_stations import fetch_meteocloud
+          def check(key):
+              row=fetch_meteocloud(key)
+              print('LIVE',json.dumps(row,ensure_ascii=False),flush=True)
           with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-              list(pool.map(inspect,[809,807,806,804,652,801,800]))
+              list(pool.map(check,[809,807,806,804,652,801,800]))
           PY
