@@ -772,5 +772,49 @@ class MeteoCloudEasternStationsTests(unittest.TestCase):
                     collector.parse_meteocloud(page.replace(pws, 'OTHERSTATION'), key, now)
 
 
+class MeteoCloudOristaneseStationsTests(unittest.TestCase):
+    def test_native_observations_and_identity(self):
+        now = datetime(2026, 12, 9, 17, 10, tzinfo=timezone.utc)
+        cases = [
+            (818, "Abbasanta", "Via Salvatore Mannironi", "IABBAS1", "Abbasanta – Via Salvatore Mannironi", 319, 9.7, 1.7, 14.1, 75, 4.7, "ENE", 7.2, 18.3, 0.30),
+            (817, "Boroneddu", "Via Maggiore Pietro Toselli", "IBORON13", "Boroneddu – Via Maggiore Pietro Toselli", 216, 10.6, 1.6, 15.0, 69, 0.0, "SSW", 0.0, 18.4, 0.0),
+            (647, "Busachi", "Strada Provinciale 71 Perda Ispanu", "IBUSACHI2", "Busachi – Perda Ispanu", 484, 9.3, 7.4, 12.0, 78, 46.7, "NNW", 57.9, 93.3, 0.0),
+            (638, "Laconi", "Via della Borgata Santa Sofia", "ISARDEGN75", "Laconi – Santa Sofia", 773, 6.1, -2.5, 10.1, 92, 3.2, "NW", 4.8, 22.5, 0.25),
+            (646, "Oristano", "Strada provinciale 60", "IORIST10", "Oristano – Agro", 6, 11.9, 1.3, 16.3, 75, 3.2, "NW", 14.5, 24.1, 0.0),
+            (816, "Paulilatino", "Via Nazionale", "IPAULI12", "Paulilatino – Via Nazionale", 290, 10.5, 2.9, 15.3, 72, 11.9, "WNW", 13.4, 26.9, 0.0),
+            (815, "Santa Giusta", "Via Enrico Fermi", "ISANTA1334", "Santa Giusta – Via Enrico Fermi", 7, 12.1, 2.2, 16.8, 76, 0.4, "E", 1.8, 13.0, 0.0),
+            (811, "Terralba", "Strada 3 Est", "ITERRA299", "Terralba – Pauli Camedda", 7, 12.5, 3.5, 16.3, 70, 2.9, "WSW", 10.8, 21.2, 0.0),
+            (814, "Villaurbana", "Via Roma", "IVILLA1937", "Villaurbana – Via Roma", 92, 11.4, 3.9, 15.5, 80, 0.0, "ESE", 0.6, 7.1, 0.0),
+        ]
+        for key, city, street, pws, name, elev, temp, low, high, rh, wind, direction, gust, peak, rain in cases:
+            with self.subTest(key=key):
+                page = (f'{city} — {street} Italy · Sardegna {elev} m s.l.m. '
+                        f'2026-12-09 18:05:00 (UTC+1) {pws} Dati Forniti da: Wunderground ONLINE '
+                        f'Temperatura {temp} °C ▼ {low} °C 01:00:06 ▲ {high} °C 13:15:00 '
+                        f'Umidità {rh} % Vento {wind} Km/h Dir.Attuale: {direction} '
+                        f'Raff.: {gust} Km/h Max Raff.: {peak} Km/h 16:05:06 '
+                        f'Pioggia Giorn. {rain} mm Rain Rate: 0.00 mm/h')
+                row = collector.parse_meteocloud(page, key, now)
+                self.assertEqual(row['name'], name)
+                self.assertEqual(row['last'], '2026-12-09T17:05:00+00:00')
+                self.assertEqual(row['elev'], elev)
+                self.assertEqual((row['temp'], row['tmin'], row['tmax'], row['rh']), (temp, low, high, rh))
+                self.assertEqual((row['wind_kmh'], row['gust_kmh'], row['gust_day_max_kmh'], row['rain_today']), (wind, gust, peak, rain))
+                with self.assertRaises(ValueError):
+                    collector.parse_meteocloud(page.replace(pws, 'OTHERSTATION'), key, now)
+
+    def test_unavailable_nughedu_sensor_is_rejected_but_recovers(self):
+        now = datetime(2026, 12, 9, 17, 10, tzinfo=timezone.utc)
+        page = ('Nughedu Santa Vittoria — Via Ugo Foscolo 516 m s.l.m. '
+                '2026-12-09 18:05:02 (UTC+1) INUGHE3 ONLINE '
+                'Temperatura 0.0 °C ▼ 0.0 °C 18:05:02 ▲ 12.3 °C 15:10:02 Umidità 0 %')
+        with self.assertRaises(ValueError):
+            collector.parse_meteocloud(page, 819, now)
+        recovered = page.replace('Temperatura 0.0', 'Temperatura 8.0').replace('▼ 0.0', '▼ 3.0').replace('Umidità 0 %', 'Umidità 80 %')
+        row = collector.parse_meteocloud(recovered, 819, now)
+        self.assertEqual(row['temp'], 8.0)
+        self.assertEqual(row['rh'], 80)
+
+
 if __name__ == '__main__':
     unittest.main()
