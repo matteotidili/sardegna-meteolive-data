@@ -985,7 +985,22 @@ METEOCLOUD_STATIONS = {
     287: ("carbonia-meteocloud-287", "Carbonia", "Loc. Medau desogus", "ICARBO79", 39.2, 8.482, 76),
     381: ("san-giovanni-suergiu-meteocloud-381", "San Giovanni Suergiu", "Is Langonis", "ISANGI166", 39.12, 8.52, 21),
     383: ("santantioco-meteocloud-383", "Sant'Antioco", "Via Silesu", "ISANTA1262", 39.065, 8.454, 24),
+    473: ("assemini-meteocloud-473", "Assemini", "Via Caravaggio", "IASSEM10", 39.3, 8.992, 6),
+    627: ("cagliari-genneruxi-meteocloud-627", "Cagliari", "Piazza Svizzera", "ICAGLI51", 39.224, 9.134, 14),
+    651: ("guasila-meteocloud-651", "Cagliari", "Via Eugenio Montale", "IGUASI1", 39.557, 9.042, 212),
+    634: ("capoterra-frutti-doro-meteocloud-634", "Capoterra", "Via dei Giacinti", "ISARDEGN67", 39.144, 9.014, 5),
+    820: ("goni-meteocloud-820", "Maracalagonis", "Strada Provinciale 23", "IGONI2", 39.565, 9.266, 550),
 }
+
+# Display names from the linked Weather Underground station metadata. Keep
+# MeteoCloud's literal labels above solely for validating the source identity.
+METEOCLOUD_DISPLAY_NAMES = {
+    627: 'Cagliari – Genneruxi',
+    651: 'Guasila',
+    634: 'Capoterra – Frutti d’Oro',
+    820: 'Goni – Pranu Muttedu',
+}
+
 
 def meteocloud_url(key):
     return f'https://www.meteocloud.it/rete/popup/popupdati.php?a={key}&tc=c&lang=it'
@@ -1030,7 +1045,7 @@ def parse_meteocloud(page, key, now=None):
     direction = re.search(r'Dir\.Attuale:\s*([NSEWO]{1,3})\b', text, re.I)
     peak = n(r'Max Raff\.:\s*([\d.,]+)\s*km/h', 0, 360) if today else None
     return dict(
-        station_id=station_id, name=f'{city} – {street}',
+        station_id=station_id, name=METEOCLOUD_DISPLAY_NAMES.get(key, f'{city} – {street}'),
         lat=lat, lon=lon, elev=elev,
         location_precision='provider_reported', location_source=f'https://www.wunderground.com/dashboard/pws/{pws}',
         source_url=meteocloud_url(key), last=observed.isoformat(),
@@ -1523,7 +1538,7 @@ def main():
         previous = json.loads(OUTPUT.read_text())
     except (OSError, ValueError):
         previous = {}
-    payload = collect([('domusnovas-meteo', fetch_domusnovas), ('domusnovas-meteonovas-ecowitt', fetch_meteonovas), ('liceo-alberti-cagliari', fetch_alberti), ('geremeas-weatherlink', fetch_geremeas), ('olbia-weatherlink', fetch_olbia), ('porto-rafael-weatherlink', fetch_porto_rafael), ('monte-lusei-weatherlink', fetch_lusei), ('collinas-weatherlink', fetch_collinas), ('costa-corallina-weatherlink', fetch_corallina), ('uta-weatherlink', fetch_uta), ('iglesias-marco-polo-ecowitt', fetch_iglesias), ('quartu-quartumeteo', fetch_quartumeteo), ('desulo-bakumeteo', fetch_desulo), ('bitti-sardegna-clima', fetch_bitti), ('chia-meteochia', fetch_chia), ('san-sperate-meteolive', fetch_san_sperate), ('sinnai-meteosinnai', fetch_sinnai), ('santantioco-meteo2', fetch_santantioco_centro), ('guspini-meteocloud-810', fetch_meteocloud_guspini), ('carbonia-meteocloud-630', lambda: fetch_meteocloud(630)), ('carbonia-meteocloud-803', lambda: fetch_meteocloud(803)), ('carbonia-meteocloud-802', lambda: fetch_meteocloud(802)), ('musei-meteocloud-809', lambda: fetch_meteocloud(809)), ('iglesias-meteocloud-807', lambda: fetch_meteocloud(807)), ('iglesias-meteocloud-806', lambda: fetch_meteocloud(806)), ('perdaxius-meteocloud-804', lambda: fetch_meteocloud(804)), ('santanna-arresi-meteocloud-652', lambda: fetch_meteocloud(652)), ('santadi-meteocloud-801', lambda: fetch_meteocloud(801)), ('santadi-meteocloud-800', lambda: fetch_meteocloud(800)), ('villamassargia-meteocloud-805', lambda: fetch_meteocloud(805)), ('sanluri-meteocloud-665', lambda: fetch_meteocloud(665)), ('carbonia-meteocloud-287', lambda: fetch_meteocloud(287)), ('san-giovanni-suergiu-meteocloud-381', lambda: fetch_meteocloud(381)), ('santantioco-meteocloud-383', lambda: fetch_meteocloud(383)), ('villacidro-meteoman', fetch_meteoman), ('decimomannu-meteoproject', fetch_decimomannu), ('siniscola-la-caletta', fetch_caletta), ('alghero-punta-negra', fetch_punta_negra), ('sant-antioco', fetch_sant_antioco), ('isola-rossa', fetch_isola_rossa)] + [(station['station_id'], lambda station=station: fetch_panoramicams(station)) for station in PANORAMICAMS_STATIONS] + [('tonarameteo', fetch_tonara), ('laconimeteo', fetch_laconi), ('serramannameteo', fetch_serramanna), ('meanasardometeo-peldu-murone', fetch_meana), ('meanasardometeo-nolza', fetch_nolza), ('meanasardometeo-santelias', fetch_santelias)] + [('oroseimeteo-' + key, lambda key=key: fetch_oroseimeteo(key)) for key in OROSEIMETEO_STATIONS], previous)
+    payload = collect([('domusnovas-meteo', fetch_domusnovas), ('domusnovas-meteonovas-ecowitt', fetch_meteonovas), ('liceo-alberti-cagliari', fetch_alberti), ('geremeas-weatherlink', fetch_geremeas), ('olbia-weatherlink', fetch_olbia), ('porto-rafael-weatherlink', fetch_porto_rafael), ('monte-lusei-weatherlink', fetch_lusei), ('collinas-weatherlink', fetch_collinas), ('costa-corallina-weatherlink', fetch_corallina), ('uta-weatherlink', fetch_uta), ('iglesias-marco-polo-ecowitt', fetch_iglesias), ('quartu-quartumeteo', fetch_quartumeteo), ('desulo-bakumeteo', fetch_desulo), ('bitti-sardegna-clima', fetch_bitti), ('chia-meteochia', fetch_chia), ('san-sperate-meteolive', fetch_san_sperate), ('sinnai-meteosinnai', fetch_sinnai), ('santantioco-meteo2', fetch_santantioco_centro), ('guspini-meteocloud-810', fetch_meteocloud_guspini), ('carbonia-meteocloud-630', lambda: fetch_meteocloud(630)), ('carbonia-meteocloud-803', lambda: fetch_meteocloud(803)), ('carbonia-meteocloud-802', lambda: fetch_meteocloud(802)), ('musei-meteocloud-809', lambda: fetch_meteocloud(809)), ('iglesias-meteocloud-807', lambda: fetch_meteocloud(807)), ('iglesias-meteocloud-806', lambda: fetch_meteocloud(806)), ('perdaxius-meteocloud-804', lambda: fetch_meteocloud(804)), ('santanna-arresi-meteocloud-652', lambda: fetch_meteocloud(652)), ('santadi-meteocloud-801', lambda: fetch_meteocloud(801)), ('santadi-meteocloud-800', lambda: fetch_meteocloud(800)), ('villamassargia-meteocloud-805', lambda: fetch_meteocloud(805)), ('sanluri-meteocloud-665', lambda: fetch_meteocloud(665)), ('carbonia-meteocloud-287', lambda: fetch_meteocloud(287)), ('san-giovanni-suergiu-meteocloud-381', lambda: fetch_meteocloud(381)), ('santantioco-meteocloud-383', lambda: fetch_meteocloud(383)), ('assemini-meteocloud-473', lambda: fetch_meteocloud(473)), ('cagliari-genneruxi-meteocloud-627', lambda: fetch_meteocloud(627)), ('guasila-meteocloud-651', lambda: fetch_meteocloud(651)), ('capoterra-frutti-doro-meteocloud-634', lambda: fetch_meteocloud(634)), ('goni-meteocloud-820', lambda: fetch_meteocloud(820)), ('villacidro-meteoman', fetch_meteoman), ('decimomannu-meteoproject', fetch_decimomannu), ('siniscola-la-caletta', fetch_caletta), ('alghero-punta-negra', fetch_punta_negra), ('sant-antioco', fetch_sant_antioco), ('isola-rossa', fetch_isola_rossa)] + [(station['station_id'], lambda station=station: fetch_panoramicams(station)) for station in PANORAMICAMS_STATIONS] + [('tonarameteo', fetch_tonara), ('laconimeteo', fetch_laconi), ('serramannameteo', fetch_serramanna), ('meanasardometeo-peldu-murone', fetch_meana), ('meanasardometeo-nolza', fetch_nolza), ('meanasardometeo-santelias', fetch_santelias)] + [('oroseimeteo-' + key, lambda key=key: fetch_oroseimeteo(key)) for key in OROSEIMETEO_STATIONS], previous)
     OUTPUT.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n')
     for row in payload['stations']:
         print(row['station_id'], row['last'])
