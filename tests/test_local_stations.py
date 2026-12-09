@@ -230,6 +230,32 @@ class EcowittSharedStationTests(unittest.TestCase):
 
 
 
+class MeteoNovasTests(unittest.TestCase):
+    def test_distinct_station_metadata_and_outdoor_values(self):
+        received = datetime(2026, 11, 18, 17, 40, 8, tzinfo=timezone.utc)
+        row = collector.parse_iglesias_share(ecowitt_share_payload(), received, collector.METEONOVAS_METADATA)
+        self.assertEqual(row['station_id'], 'domusnovas-meteonovas-ecowitt')
+        self.assertEqual(row['name'], 'Domusnovas – MeteoNovas')
+        self.assertEqual((row['lat'], row['lon'], row['elev']), (39.327500, 8.648056, 154))
+        self.assertEqual((row['sensor_elevation_m'], row['sensor_height_m']), (164, 10))
+        self.assertEqual((row['temp'], row['tmin'], row['tmax']), (20.1, 18.8, 20.8))
+        self.assertEqual((row['last'], row['gust_kmh']), ('2026-11-18T17:40:00+00:00', 51.5))
+        self.assertEqual(row['source_url'], collector.METEONOVAS_SHARE)
+        self.assertNotIn('tempin', row)
+        old = collector.parse_iglesias_share(ecowitt_share_payload(), received)
+        self.assertEqual(old['station_id'], 'iglesias-marco-polo-ecowitt')
+        self.assertEqual(old['location_precision'], 'street')
+
+    def test_previous_day_extrema_are_not_used_for_new_day(self):
+        received = datetime(2026, 11, 18, 17, 40, 8, tzinfo=timezone.utc)
+        payload = ecowitt_share_payload()
+        payload['data']['temp']['data']['tempf']['time'] = 'Yesterday 23:55'
+        row = collector.parse_iglesias_share(payload, received, collector.METEONOVAS_METADATA)
+        self.assertIsNone(row['tmin'])
+        self.assertIsNone(row['tmax'])
+        self.assertIsNone(row['rain_today'])
+
+
 def oroseimeteo_payload():
     return dict(ok=True, generated_at='2026-11-18T19:00:58+01:00', stations={
         'orosei': dict(name='Orosei Centro', updated_at='2026-11-18 19:00:47',

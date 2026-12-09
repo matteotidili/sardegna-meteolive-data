@@ -300,7 +300,7 @@ def fetch_corallina():
     ))
 
 
-def parse_iglesias_share(payload, received):
+def parse_iglesias_share(payload, received, station=None):
     if not isinstance(payload, dict) or str(payload.get('errcode')) != '0':
         raise ValueError('Ecowitt shared observations unavailable')
     groups = payload.get('data') or {}
@@ -327,7 +327,7 @@ def parse_iglesias_share(payload, received):
         raise ValueError('Ecowitt outdoor temperature unavailable')
     same_day = observed.astimezone(ZoneInfo('Europe/Rome')).date() == received.astimezone(ZoneInfo('Europe/Rome')).date()
     direction = number_value(record('wind', 'winddir').get('value'))
-    return dict(
+    row = dict(
         station_id='iglesias-marco-polo-ecowitt',
         name='Iglesias – Via Marco Polo (pos. indicativa)',
         lat=39.3008623, lon=8.5586961, elev=None,
@@ -345,17 +345,43 @@ def parse_iglesias_share(payload, received):
         rain_today=value('rain', 'dailyrainin', 'rain') if same_day else None,
         rain_rate=value('rain', 'rainratein', 'rain_rate'), rain_48h=None,
     )
+    if station is not None:
+        row.update(station)
+    return row
 
 
-def fetch_iglesias():
-    params = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(IGLESIAS_SHARE_URL).query))
+def fetch_ecowitt_public_share(url, station=None):
+    params = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
     # Read-only request used by the public share page, not the account API.
     request = urllib.request.Request('https://www.ecowitt.net/index/home',
         data=urllib.parse.urlencode(params).encode(),
         headers={'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json'})
     with urllib.request.urlopen(request, timeout=40) as response:
         received = parsedate_to_datetime(response.headers['Date']) if response.headers.get('Date') else datetime.now(timezone.utc)
-        return parse_iglesias_share(json.load(response), received)
+        return parse_iglesias_share(json.load(response), received, station)
+
+
+def fetch_iglesias():
+    return fetch_ecowitt_public_share(IGLESIAS_SHARE_URL)
+
+
+METEONOVAS_PROFILE = 'https://app.weathercloud.net/d1944423876#profile'
+METEONOVAS_SHARE = 'https://www.ecowitt.net/home/share?authorize=X4J1PE'
+METEONOVAS_METADATA = dict(
+    station_id='domusnovas-meteonovas-ecowitt', name='Domusnovas – MeteoNovas',
+    lat=39.327500, lon=8.648056, elev=154,
+    sensor_elevation_m=164, sensor_height_m=10,
+    location_precision='provider_reported', location_source=METEONOVAS_PROFILE,
+    source_url=METEONOVAS_SHARE,
+    observation_type='MeteoNovas · Ecowitt pubblico · WS90, quota sito 154 m; sensore dichiarato a 164 m',
+)
+
+
+def fetch_meteonovas():
+    row = fetch_ecowitt_public_share(METEONOVAS_SHARE, METEONOVAS_METADATA)
+    if datetime.now(timezone.utc) - parse_datetime(row['last']) > timedelta(minutes=90):
+        raise ValueError('MeteoNovas: outdoor observation too old')
+    return row
 
 
 def parse_oroseimeteo(payload, key):
@@ -1112,7 +1138,7 @@ def collect(sources, previous):
         station_id = str(row.get('station_id') or '')
         provider_daily_gust = (
             station_id.endswith('-weatherlink') or station_id in {
-                'domusnovas-meteo', 'liceo-alberti-cagliari', 'iglesias-marco-polo-ecowitt',
+                'domusnovas-meteo', 'liceo-alberti-cagliari', 'iglesias-marco-polo-ecowitt', 'domusnovas-meteonovas-ecowitt',
                 'quartu-quartumeteo', 'desulo-bakumeteo', 'decimomannu-meteoproject',
                 'siniscola-la-caletta', 'alghero-punta-negra', 'sant-antioco', 'isola-rossa',
                 'laconimeteo', 'serramannameteo',
@@ -1145,7 +1171,7 @@ def main():
         previous = json.loads(OUTPUT.read_text())
     except (OSError, ValueError):
         previous = {}
-    payload = collect([('domusnovas-meteo', fetch_domusnovas), ('liceo-alberti-cagliari', fetch_alberti), ('geremeas-weatherlink', fetch_geremeas), ('olbia-weatherlink', fetch_olbia), ('porto-rafael-weatherlink', fetch_porto_rafael), ('monte-lusei-weatherlink', fetch_lusei), ('collinas-weatherlink', fetch_collinas), ('costa-corallina-weatherlink', fetch_corallina), ('uta-weatherlink', fetch_uta), ('iglesias-marco-polo-ecowitt', fetch_iglesias), ('quartu-quartumeteo', fetch_quartumeteo), ('desulo-bakumeteo', fetch_desulo), ('bitti-sardegna-clima', fetch_bitti), ('villacidro-meteoman', fetch_meteoman), ('decimomannu-meteoproject', fetch_decimomannu), ('siniscola-la-caletta', fetch_caletta), ('alghero-punta-negra', fetch_punta_negra), ('sant-antioco', fetch_sant_antioco), ('isola-rossa', fetch_isola_rossa)] + [(station['station_id'], lambda station=station: fetch_panoramicams(station)) for station in PANORAMICAMS_STATIONS] + [('tonarameteo', fetch_tonara), ('laconimeteo', fetch_laconi), ('serramannameteo', fetch_serramanna), ('meanasardometeo-peldu-murone', fetch_meana), ('meanasardometeo-nolza', fetch_nolza), ('meanasardometeo-santelias', fetch_santelias)] + [('oroseimeteo-' + key, lambda key=key: fetch_oroseimeteo(key)) for key in OROSEIMETEO_STATIONS], previous)
+    payload = collect([('domusnovas-meteo', fetch_domusnovas), ('domusnovas-meteonovas-ecowitt', fetch_meteonovas), ('liceo-alberti-cagliari', fetch_alberti), ('geremeas-weatherlink', fetch_geremeas), ('olbia-weatherlink', fetch_olbia), ('porto-rafael-weatherlink', fetch_porto_rafael), ('monte-lusei-weatherlink', fetch_lusei), ('collinas-weatherlink', fetch_collinas), ('costa-corallina-weatherlink', fetch_corallina), ('uta-weatherlink', fetch_uta), ('iglesias-marco-polo-ecowitt', fetch_iglesias), ('quartu-quartumeteo', fetch_quartumeteo), ('desulo-bakumeteo', fetch_desulo), ('bitti-sardegna-clima', fetch_bitti), ('villacidro-meteoman', fetch_meteoman), ('decimomannu-meteoproject', fetch_decimomannu), ('siniscola-la-caletta', fetch_caletta), ('alghero-punta-negra', fetch_punta_negra), ('sant-antioco', fetch_sant_antioco), ('isola-rossa', fetch_isola_rossa)] + [(station['station_id'], lambda station=station: fetch_panoramicams(station)) for station in PANORAMICAMS_STATIONS] + [('tonarameteo', fetch_tonara), ('laconimeteo', fetch_laconi), ('serramannameteo', fetch_serramanna), ('meanasardometeo-peldu-murone', fetch_meana), ('meanasardometeo-nolza', fetch_nolza), ('meanasardometeo-santelias', fetch_santelias)] + [('oroseimeteo-' + key, lambda key=key: fetch_oroseimeteo(key)) for key in OROSEIMETEO_STATIONS], previous)
     OUTPUT.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n')
     for row in payload['stations']:
         print(row['station_id'], row['last'])
