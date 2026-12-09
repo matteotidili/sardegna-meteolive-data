@@ -31,12 +31,10 @@ jobs:
               def handle_data(self, data):
                   if not self.hidden and data.strip(): self.text.append(data.strip())
           urls = [
-              'http://sangavinometeo.altervista.org/',
-              'https://sangavinometeo.altervista.org/',
-              'http://sangavinometeo.altervista.org/index.php',
-              'http://sangavinometeo.altervista.org/wxindex.php',
-              'http://sangavinometeo.altervista.org/clientraw.txt',
-              'http://sangavinometeo.altervista.org/wxabout.php',
+              'http://sangavinometeo.altervista.org/index.html',
+              'http://sangavinometeo.altervista.org/stazione.html',
+              'http://sangavinometeo.altervista.org/24ore.html',
+              'http://sangavinometeo.altervista.org/temper.html',
           ]
           def check(url):
               try:
@@ -44,7 +42,7 @@ jobs:
                   with urllib.request.urlopen(request, timeout=20) as r:
                       raw = r.read(600000).decode(r.headers.get_content_charset() or 'utf-8', errors='replace')
                       p = Page(); p.feed(raw)
-                      return str((url, r.status, r.geturl(), ' '.join(p.text)[:6000], p.links[:100], raw[:16000] if ('DashboardApi.php' in url or 'clientraw.txt' in url or 'climatedataout.html' in url) else ''))
+                      return str((url, r.status, r.geturl(), ' '.join(p.text)[:6000], p.links[:100], raw[:20000]))
               except urllib.error.HTTPError as e:
                   return str((url, 'HTTP', e.code))
               except Exception as e:
