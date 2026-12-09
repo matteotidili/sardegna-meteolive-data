@@ -40,7 +40,7 @@ jobs:
                   with urllib.request.urlopen(request, timeout=20) as r:
                       raw = r.read(600000).decode(r.headers.get_content_charset() or 'utf-8', errors='replace')
                       p = Page(); p.feed(raw)
-                      return str((url, r.status, r.geturl(), ' '.join(p.text)[:6000], p.links[:100], '\\n'.join(line.strip() for line in raw.splitlines() if re.search(r'fetch\\s*\\(|\\.json|\\.php|\\.js[\\\"\\\']|api/|weatherlink|ecowitt|latitude|longitude', line, re.I))[:24000]))
+                      return str((url, r.status, r.geturl(), ' '.join(p.text)[:2000], p.links[:100], '\n'.join(line.strip() for line in raw.splitlines() if any(term in line.lower() for term in ('fetch(', '.json', '.php', '.js', 'api/', 'weatherlink', 'ecowitt', 'latitude', 'longitude')))[:30000]))
               except urllib.error.HTTPError as e:
                   return str((url, 'HTTP', e.code))
               except Exception as e:
