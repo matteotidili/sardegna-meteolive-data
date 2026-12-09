@@ -407,6 +407,53 @@ class BittiTests(unittest.TestCase):
         self.assertEqual(row['last'], '2026-07-08T10:35:13+00:00')
 
 
+class ChiaTests(unittest.TestCase):
+    page = """<html><body>
+    Dati ricevuti: 09/12/2026 08:40
+    Secco Temperatura: 13.4°C Umidità: 74% P.to Rugiada: 8.9°C
+    Vento: NNO 0.1 km/h Raffica: 0.0 km/h Barometro: 1027.0 hPa
+    Pioggia odierna: 0.0 mm
+    DIRETTA METEO DA CHIA (Ca) - Sardegna
+    Dati ricevuti: @ 09/12/2026 08:40 - prossimo aggiornamento alle 08:45
+    Oggi Ieri Max: 13.5°C 08:36 16.2°C 14:53 Min: 7.9°C 01:10 8.9°C 07:33
+    Raffica: 0.0 0 Bft - Calma Oggi: 11.3 00:16 Raffica mese: 30.6 Dic 2
+    Pioggia odierna: 0.0 mm Accumulo (/hr): 0.00 mm Pioggia ieri: 0.0 mm
+    </body></html>"""
+    now = datetime(2026, 12, 9, 7, 45, tzinfo=timezone.utc)
+
+    def test_native_extrema_current_gust_and_original_observation(self):
+        row = collector.parse_chia(self.page, self.now)
+        self.assertEqual(row['station_id'], 'chia-meteochia')
+        self.assertEqual(row['last'], '2026-12-09T07:40:00+00:00')
+        self.assertEqual((row['temp'], row['tmin'], row['tmax']), (13.4, 7.9, 13.5))
+        self.assertEqual((row['rh'], row['dewpoint'], row['pressure_hpa']), (74, 8.9, 1027))
+        self.assertEqual((row['wind_kmh'], row['wind_dir']), (0.1, 337.5))
+        self.assertEqual((row['gust_kmh'], row['gust_day_max_kmh']), (0, 11.3))
+        self.assertEqual((row['rain_today'], row['rain_rate']), (0, 0))
+
+    def test_stale_identity_and_missing_temperature_rejected(self):
+        with self.assertRaises(ValueError):
+            collector.parse_chia(self.page, datetime(2026, 12, 9, 10, 0, tzinfo=timezone.utc))
+        with self.assertRaises(ValueError):
+            collector.parse_chia(self.page.replace('DIRETTA METEO DA CHIA', 'DIRETTA METEO DA ALTRO'), self.now)
+        with self.assertRaises(ValueError):
+            collector.parse_chia(self.page.replace('Temperatura: 13.4°C', 'Temperatura: --'), self.now)
+
+    def test_summer_timezone_and_missing_extremes(self):
+        row = collector.parse_chia(self.page.replace('09/12/2026', '09/07/2026').replace('Max: 13.5°C', 'Max: --'),
+                                   datetime(2026, 7, 9, 6, 45, tzinfo=timezone.utc))
+        self.assertEqual(row['last'], '2026-07-09T06:40:00+00:00')
+        self.assertIsNone(row['tmin'])
+        self.assertIsNone(row['tmax'])
+
+    def test_previous_day_daily_values_not_reused(self):
+        page = self.page.replace('08:40', '23:55')
+        row = collector.parse_chia(page, datetime(2026, 12, 9, 23, 5, tzinfo=timezone.utc))
+        self.assertIsNone(row['rain_today'])
+        self.assertIsNone(row['tmin'])
+        self.assertIsNone(row['gust_day_max_kmh'])
+
+
 class AdditionalPublicStationsTests(unittest.TestCase):
     def test_tonara_uses_observation_time(self):
         row = collector.parse_tonara(dict(updatedAt='2026-11-18T19:30:32+01:00', fetchedAt='2026-11-18T20:00:00+01:00', tempC=13.6, gustKmh=59.5))
