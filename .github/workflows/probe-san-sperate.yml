@@ -31,6 +31,12 @@ jobs:
               def handle_data(self, data):
                   if not self.hidden and data.strip(): self.text.append(data.strip())
           urls = [
+              'https://www.santantiocometeo2.altervista.org/meteo/',
+              'https://www.santantiocometeo2.altervista.org/meteo/index.php',
+              'https://www.santantiocometeo2.altervista.org/meteo/wxtrends.php',
+              'https://www.santantiocometeo2.altervista.org/meteo/climatedataout.html',
+              'https://www.santantiocometeo2.altervista.org/meteo/clientraw.txt',
+              'https://www.santantiocometeo2.altervista.org/meteo/wxabout.php',
               'https://sansperatemeteolive.altervista.org/template/sanSperateDashboardApi.php',
               'https://sansperatemeteolive.altervista.org/template/pages/station/liveData.php',
               'https://sansperatemeteolive.altervista.org/template/custom/san-sperate-dashboard.js',
@@ -45,7 +51,7 @@ jobs:
                   with urllib.request.urlopen(request, timeout=20) as r:
                       raw = r.read(600000).decode(r.headers.get_content_charset() or 'utf-8', errors='replace')
                       p = Page(); p.feed(raw)
-                      return str((url, r.status, r.geturl(), ' '.join(p.text)[:6000], p.links[:100], raw[:16000] if ('DashboardApi.php' in url) else ''))
+                      return str((url, r.status, r.geturl(), ' '.join(p.text)[:6000], p.links[:100], raw[:16000] if ('DashboardApi.php' in url or 'clientraw.txt' in url or 'climatedataout.html' in url) else ''))
               except urllib.error.HTTPError as e:
                   return str((url, 'HTTP', e.code))
               except Exception as e:
