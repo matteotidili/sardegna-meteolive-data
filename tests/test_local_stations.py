@@ -555,5 +555,25 @@ class SanSperateTests(unittest.TestCase):
         self.assertIsNone(row['gust_day_max_kmh'])
 
 
+
+class SinnaiTests(unittest.TestCase):
+    def test_native_daily_extrema_and_distinct_gusts(self):
+        page = ('Dati aggiornati il 09/12/26 alle ore 14.25 Temperatura: 15.7 °C '
+                'Umidità: 66 % Estremi Oggi: 15.7°C (14:25) 7.7°C (07:15) '
+                'Dew Point: 9.4°C Pressione: 1022.5 hPa Velocità attuale: 8.0 Km/h N '
+                'Raffica: 9.0 Km/h Raffica giornaliera: 14.5 Km/h '
+                'Pioggia giorno: 0.0 mm Intensità: 0.0 mm/h Stato Centralina: ONLINE')
+        now = datetime(2026, 12, 9, 13, 30, tzinfo=timezone.utc)
+        row = collector.parse_sinnai(page, now)
+        self.assertEqual(row['last'], '2026-12-09T13:25:00+00:00')
+        self.assertEqual((row['temp'], row['tmin'], row['tmax']), (15.7, 7.7, 15.7))
+        self.assertEqual((row['gust_kmh'], row['gust_day_max_kmh']), (9.0, 14.5))
+        self.assertEqual(row['rain_today'], 0)
+        with self.assertRaises(ValueError):
+            collector.parse_sinnai(page.replace('09/12/26', '07/12/26'), now)
+        with self.assertRaises(ValueError):
+            collector.parse_sinnai(page.replace('ONLINE', 'OFFLINE'), now)
+
+
 if __name__ == '__main__':
     unittest.main()
