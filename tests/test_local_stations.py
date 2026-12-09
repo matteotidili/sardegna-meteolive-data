@@ -816,5 +816,46 @@ class MeteoCloudOristaneseStationsTests(unittest.TestCase):
         self.assertEqual(row['rh'], 80)
 
 
+class MeteoCloudNorthernStationsTests(unittest.TestCase):
+    def test_native_observations_and_geographic_names(self):
+        now = datetime(2026, 12, 9, 17, 21, tzinfo=timezone.utc)
+        cases = [
+            (631, "Alghero", "Viale Europa", "IALGHE35", "Alghero – Viale Europa", 5, 12.6, 4.9, 15.3, 69, 18.7, "WNW", 22.7, 42.8),
+            (641, "Arzachena", "Via Rena", "IARZAC12", "Arzachena – Mascaratu", 152, 9.6, 7.2, 14.8, 81, 0.0, "SW", 0.0, 0.0),
+            (822, "Benetutti", "Via Eleonora d'Arborea", "IBENET13", "Benetutti", 378, 9.4, 1.8, 13.2, 73, 5.5, "SSW", 5.5, 25.6),
+            (662, "Calangianus", "Strada Provinciale 136", "ICALAN1", "Calangianus – Tondini", 216, 9.4, 6.9, 12.8, 81, 6.8, "WSW", 7.4, 22.2),
+            (660, "Olbia", "Strada della Certosa", "IOLBIA36", "Olbia – Punta Protea", 8, 10.9, 9.5, 16.7, 71, 0.4, "WSW", 1.8, 14.8),
+            (628, "Olbia", "Via Guido Piovene", "ISASSA41", "Olbia – Marina", 0, 11.5, -28.3, 14.8, 73, 12.9, "SSW", 20.9, 38.6),
+            (629, "Olbia", "Via Virgilio", "IOLBIA42", "Olbia – Via Virgilio", 3, 11.2, 6.2, 14.6, 71, 0.0, "E", 0.0, 26.2),
+            (644, "Olmedo", "Via Joice Lussu", "IOLMED7", "Olmedo", 53, 11.6, 5.1, 17.0, 70, 10.1, "W", 16.2, 52.6),
+            (826, "Osilo", "Via San Valentino", "IOSILO1", "Osilo – San Valentino", 586, 6.5, 6.4, 10.6, 85, 11.4, "SW", 12.2, 23.0),
+            (823, "Ozieri", "Vicolo A di Via San Michele", "IOZIER7", "Ozieri – Manneddu", 419, 7.8, 4.5, 12.1, 80, 0.0, "NW", 0.0, 19.8),
+        ]
+        for key, city, street, pws, name, elev, temp, low, high, rh, wind, direction, gust, peak in cases:
+            with self.subTest(key=key):
+                page = (f'{city} — {street} Italy · Sardegna {elev} m s.l.m. '
+                        f'2026-12-09 18:20:00 (UTC+1) {pws} Dati Forniti da: Wunderground ONLINE '
+                        f'Temperatura {temp} °C ▼ {low} °C 07:30:17 ▲ {high} °C 14:30:18 '
+                        f'Umidità {rh} % Vento {wind} Km/h Dir.Attuale: {direction} '
+                        f'Raff.: {gust} Km/h Max Raff.: {peak} Km/h 16:50:16 '
+                        'Pioggia Giorn. 0.00 mm Rain Rate: 0.00 mm/h')
+                row = collector.parse_meteocloud(page, key, now)
+                self.assertEqual(row['name'], name)
+                self.assertEqual(row['last'], '2026-12-09T17:20:00+00:00')
+                self.assertEqual(row['elev'], elev)
+                self.assertEqual((row['temp'], row['tmin'], row['tmax'], row['rh']), (temp, low, high, rh))
+                self.assertEqual((row['wind_kmh'], row['gust_kmh'], row['gust_day_max_kmh']), (wind, gust, peak))
+                with self.assertRaises(ValueError):
+                    collector.parse_meteocloud(page.replace(pws, 'OTHERSTATION'), key, now)
+                collector.add_sampled_temperature_extremes([row], {})
+                if key == 628:
+                    self.assertEqual(row['tmin'], temp)
+                    self.assertTrue(row['tmin_provisional'])
+                    self.assertIn('tmin', row['extrema_anomaly_fields'])
+                    self.assertEqual(row['tmax'], high)
+                else:
+                    self.assertEqual((row['tmin'], row['tmax']), (low, high))
+
+
 if __name__ == '__main__':
     unittest.main()
