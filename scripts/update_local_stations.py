@@ -843,6 +843,58 @@ def fetch_san_sperate():
     return parse_san_sperate(data)
 
 
+
+SINNAI_URL = 'https://oroseimeteo.it/stazioni/sinnai/wltab6b.php'
+SINNAI_HOME = 'https://www.meteosinnai.altervista.org/'
+
+
+def parse_sinnai(page, now=None):
+    """Parse the station's linked Davis table; reject stale or offline values."""
+    parser = PageText()
+    parser.feed(page)
+    text = ' '.join(' '.join(parser.parts).split())
+    if not re.search(r'Stato Centralina:\s*ONLINE\b', text, re.I):
+        raise ValueError('MeteoSinnai station status unavailable or offline')
+    row = parse_desulo(page, dict(
+        station_id='sinnai-meteosinnai', name='Sinnai – MeteoSinnai',
+        lat=39.3011871, lon=9.2052834, elev=133,
+        location_precision='provider_reported',
+        location_source='https://www.lineameteo.it/stazioni.php?id=1352',
+        source_url=SINNAI_HOME,
+        observation_type='MeteoSinnai · Davis Vantage Pro2 · OroseiMeteo station table'))
+    now = now or datetime.now(timezone.utc)
+    observed = parse_datetime(row['last'])
+    if observed is None or observed > now + timedelta(minutes=5) or now - observed > timedelta(minutes=90):
+        raise ValueError('MeteoSinnai observation outside freshness window')
+    def n(label, unit, lo, hi):
+        found = re.search(label + r'\s*([+-]?\d[\d.,]*)\s*' + unit, text, re.I)
+        value = number_value(found[1]) if found else None
+        return value if value is not None and lo <= value <= hi else None
+    today = observed.astimezone(ZoneInfo('Europe/Rome')).date() == now.astimezone(ZoneInfo('Europe/Rome')).date()
+    peak = n('Raffica giornaliera:', 'Km/h', 0, 360) if today else None
+    row.update(dewpoint=n('Dew Point:', '°C', -80, 65),
+               gust_kmh=n('Raffica:', 'Km/h', 0, 360),
+               gust_kmh_semantics='instantaneous',
+               gust_day_max_kmh=peak,
+               gust_day_source='provider_reported_daily' if peak is not None else None)
+    if not today:
+        row.update(tmin=None, tmax=None, rain_today=None)
+    return row
+
+
+def fetch_sinnai():
+    request = urllib.request.Request(SINNAI_URL, headers={
+        'User-Agent': 'Mozilla/5.0 (compatible; SardegnaMeteoLive)',
+        'Accept-Language': 'it-IT,it;q=0.9', 'Cache-Control': 'no-cache'})
+    with urllib.request.urlopen(request, timeout=40) as response:
+        raw = response.read()
+    try:
+        page = raw.decode('utf-8')
+    except UnicodeDecodeError:
+        page = raw.decode('latin-1')
+    return parse_sinnai(page)
+
+
 def dms_coordinate(text):
     nums = re.findall(r'\d+(?:\.\d+)?', str(text))
     if len(nums) != 3:
@@ -1300,7 +1352,7 @@ def main():
         previous = json.loads(OUTPUT.read_text())
     except (OSError, ValueError):
         previous = {}
-    payload = collect([('domusnovas-meteo', fetch_domusnovas), ('domusnovas-meteonovas-ecowitt', fetch_meteonovas), ('liceo-alberti-cagliari', fetch_alberti), ('geremeas-weatherlink', fetch_geremeas), ('olbia-weatherlink', fetch_olbia), ('porto-rafael-weatherlink', fetch_porto_rafael), ('monte-lusei-weatherlink', fetch_lusei), ('collinas-weatherlink', fetch_collinas), ('costa-corallina-weatherlink', fetch_corallina), ('uta-weatherlink', fetch_uta), ('iglesias-marco-polo-ecowitt', fetch_iglesias), ('quartu-quartumeteo', fetch_quartumeteo), ('desulo-bakumeteo', fetch_desulo), ('bitti-sardegna-clima', fetch_bitti), ('chia-meteochia', fetch_chia), ('san-sperate-meteolive', fetch_san_sperate), ('villacidro-meteoman', fetch_meteoman), ('decimomannu-meteoproject', fetch_decimomannu), ('siniscola-la-caletta', fetch_caletta), ('alghero-punta-negra', fetch_punta_negra), ('sant-antioco', fetch_sant_antioco), ('isola-rossa', fetch_isola_rossa)] + [(station['station_id'], lambda station=station: fetch_panoramicams(station)) for station in PANORAMICAMS_STATIONS] + [('tonarameteo', fetch_tonara), ('laconimeteo', fetch_laconi), ('serramannameteo', fetch_serramanna), ('meanasardometeo-peldu-murone', fetch_meana), ('meanasardometeo-nolza', fetch_nolza), ('meanasardometeo-santelias', fetch_santelias)] + [('oroseimeteo-' + key, lambda key=key: fetch_oroseimeteo(key)) for key in OROSEIMETEO_STATIONS], previous)
+    payload = collect([('domusnovas-meteo', fetch_domusnovas), ('domusnovas-meteonovas-ecowitt', fetch_meteonovas), ('liceo-alberti-cagliari', fetch_alberti), ('geremeas-weatherlink', fetch_geremeas), ('olbia-weatherlink', fetch_olbia), ('porto-rafael-weatherlink', fetch_porto_rafael), ('monte-lusei-weatherlink', fetch_lusei), ('collinas-weatherlink', fetch_collinas), ('costa-corallina-weatherlink', fetch_corallina), ('uta-weatherlink', fetch_uta), ('iglesias-marco-polo-ecowitt', fetch_iglesias), ('quartu-quartumeteo', fetch_quartumeteo), ('desulo-bakumeteo', fetch_desulo), ('bitti-sardegna-clima', fetch_bitti), ('chia-meteochia', fetch_chia), ('san-sperate-meteolive', fetch_san_sperate), ('sinnai-meteosinnai', fetch_sinnai), ('villacidro-meteoman', fetch_meteoman), ('decimomannu-meteoproject', fetch_decimomannu), ('siniscola-la-caletta', fetch_caletta), ('alghero-punta-negra', fetch_punta_negra), ('sant-antioco', fetch_sant_antioco), ('isola-rossa', fetch_isola_rossa)] + [(station['station_id'], lambda station=station: fetch_panoramicams(station)) for station in PANORAMICAMS_STATIONS] + [('tonarameteo', fetch_tonara), ('laconimeteo', fetch_laconi), ('serramannameteo', fetch_serramanna), ('meanasardometeo-peldu-murone', fetch_meana), ('meanasardometeo-nolza', fetch_nolza), ('meanasardometeo-santelias', fetch_santelias)] + [('oroseimeteo-' + key, lambda key=key: fetch_oroseimeteo(key)) for key in OROSEIMETEO_STATIONS], previous)
     OUTPUT.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n')
     for row in payload['stations']:
         print(row['station_id'], row['last'])
