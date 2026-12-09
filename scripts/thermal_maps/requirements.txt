@@ -1,0 +1,4 @@
+numpy>=2.0,<3
+scipy>=1.14,<2
+contourpy>=1.3,<2
+Pillow>=11,<14
