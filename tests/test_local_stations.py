@@ -684,5 +684,37 @@ class MeteoCloudSulcisTests(unittest.TestCase):
         self.assertEqual(len(ids), 7)
 
 
+class MeteoCloudAdditionalStationsTests(unittest.TestCase):
+    def test_five_public_stations(self):
+        now = datetime(2026, 12, 9, 16, 38, tzinfo=timezone.utc)
+        cases = [
+            (805, "Villamassargia", "Via Sant'Antioco", "IVILLA1862", 130, 12.3, 3.8, 15.8, 68, 3.6, "WNW", 7.2, 16.6, 0.20),
+            (665, "Sanluri", "Via Carlo Felice", "ISANLU125", 142, 12.0, 6.4, 15.9, 69, 5.5, "W", 6.1, 21.9, 0.0),
+            (287, "Carbonia", "Loc. Medau desogus", "ICARBO79", 76, 13.3, 4.2, 18.6, 64, 1.4, "WNW", 2.6, 15.4, 0.0),
+            (381, "San Giovanni Suergiu", "Is Langonis", "ISANGI166", 21, 13.5, 1.4, 17.7, 67, 7.4, "NW", 8.5, 19.3, 0.76),
+            (383, "Sant'Antioco", "Via Silesu", "ISANTA1262", 24, 14.5, 8.3, 17.6, 74, 15.1, "N", 22.0, 25.6, 0.30),
+        ]
+        ids = set()
+        for key, city, street, pws, elev, temp, low, high, rh, wind, direction, gust, peak, rain in cases:
+            with self.subTest(key=key):
+                page = (f'{city} — {street} Italy · Sardegna {elev} m s.l.m. '
+                        f'2026-12-09 17:35:00 (UTC+1) {pws} Dati Forniti da: provider ONLINE '
+                        f'Temperatura {temp} °C ▼ {low} °C 01:00:06 ▲ {high} °C 13:15:00 '
+                        f'Umidità {rh} % Vento {wind} Km/h Dir.Attuale: {direction} '
+                        f'Raff.: {gust} Km/h Max Raff.: {peak} Km/h 16:05:06 '
+                        f'Pioggia Giorn. {rain} mm Rain Rate: 0.00 mm/h')
+                row = collector.parse_meteocloud(page, key, now)
+                self.assertEqual(row['name'], f'{city} – {street}')
+                self.assertEqual(row['last'], '2026-12-09T16:35:00+00:00')
+                self.assertEqual(row['elev'], elev)
+                self.assertEqual((row['temp'], row['tmin'], row['tmax'], row['rh']), (temp, low, high, rh))
+                self.assertEqual((row['wind_kmh'], row['gust_kmh'], row['gust_day_max_kmh'], row['rain_today']), (wind, gust, peak, rain))
+                self.assertNotIn(row['station_id'], ids)
+                ids.add(row['station_id'])
+                with self.assertRaises(ValueError):
+                    collector.parse_meteocloud(page.replace(pws, 'OTHERSTATION'), key, now)
+        self.assertEqual(len(ids), 5)
+
+
 if __name__ == '__main__':
     unittest.main()
