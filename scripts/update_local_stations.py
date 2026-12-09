@@ -780,7 +780,14 @@ def parse_chia(page, now=None):
 
 
 def fetch_chia():
-    return parse_chia(public_html(CHIA_URL + '?lang=it'))
+    request = urllib.request.Request(CHIA_URL, headers={'User-Agent': 'Mozilla/5.0 (compatible; SardegnaMeteoLive)', 'Accept-Language': 'it-IT,it;q=0.9', 'Cache-Control': 'no-cache'})
+    with urllib.request.urlopen(request, timeout=40) as response:
+        raw = response.read()
+    try:
+        page = raw.decode('utf-8')
+    except UnicodeDecodeError:
+        page = raw.decode('latin-1')
+    return parse_chia(page)
 
 
 def dms_coordinate(text):
