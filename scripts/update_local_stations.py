@@ -968,17 +968,29 @@ def fetch_santantioco_centro():
     return parse_santantioco_centro(page)
 
 
-METEOCLOUD_GUSPINI_URL = 'https://www.meteocloud.it/rete/popup/popupdati.php?a=810&tc=c&lang=it'
+METEOCLOUD_STATIONS = {
+    810: ('guspini-meteocloud-810', 'Guspini', 'Via Aldo Moro', 'IGUSPI1', 39.546, 8.648, 94),
+    630: ('carbonia-meteocloud-630', 'Carbonia', 'Via Sapri', 'ICARBO18', 39.155, 8.516, 72),
+    803: ('carbonia-meteocloud-803', 'Carbonia', 'Via San Gennaro', 'ICARBO51', 39.180, 8.512, 115),
+    802: ('carbonia-meteocloud-802', 'Carbonia', 'Via Caprera', 'ISARDEGN71', 39.174, 8.510, 83),
+}
+
+def meteocloud_url(key):
+    return f'https://www.meteocloud.it/rete/popup/popupdati.php?a={key}&tc=c&lang=it'
 
 
-def parse_meteocloud_guspini(page, now=None):
+METEOCLOUD_GUSPINI_URL = meteocloud_url(810)
+
+
+def parse_meteocloud(page, key, now=None):
+    station_id, city, street, pws, lat, lon, elev = METEOCLOUD_STATIONS[key]
     parser = PageText()
     parser.feed(page)
     text = ' '.join(' '.join(parser.parts).split())
-    if not re.search(r'Guspini\s*[—–-]\s*Via Aldo Moro\b', text, re.I) or not re.search(r'\bIGUSPI1\b', text):
-        raise ValueError('MeteoCloud Guspini station identity changed')
+    if not re.search(re.escape(city) + r'\s*[—–-]\s*' + re.escape(street) + r'\b', text, re.I) or not re.search(r'\b' + re.escape(pws) + r'\b', text):
+        raise ValueError('MeteoCloud station identity changed')
     if not re.search(r'\bONLINE\b', text) or re.search(r'\bOFFLINE\b', text):
-        raise ValueError('MeteoCloud Guspini offline')
+        raise ValueError('MeteoCloud station offline')
     stamp = re.search(r'(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s*\(UTC([+-]\d{1,2})(?::(\d{2}))?\)', text)
     if not stamp:
         raise ValueError('MeteoCloud observation timestamp missing')
@@ -1006,11 +1018,11 @@ def parse_meteocloud_guspini(page, now=None):
     direction = re.search(r'Dir\.Attuale:\s*([NSEWO]{1,3})\b', text, re.I)
     peak = n(r'Max Raff\.:\s*([\d.,]+)\s*km/h', 0, 360) if today else None
     return dict(
-        station_id='guspini-meteocloud-810', name='Guspini – Via Aldo Moro',
-        lat=39.546, lon=8.648, elev=94,
-        location_precision='provider_reported', location_source='https://www.wunderground.com/dashboard/pws/IGUSPI1',
-        source_url=METEOCLOUD_GUSPINI_URL, last=observed.isoformat(),
-        observation_type='MeteoCloud 810 · Weather Underground IGUSPI1',
+        station_id=station_id, name=f'{city} – {street}',
+        lat=lat, lon=lon, elev=elev,
+        location_precision='provider_reported', location_source=f'https://www.wunderground.com/dashboard/pws/{pws}',
+        source_url=meteocloud_url(key), last=observed.isoformat(),
+        observation_type=f'MeteoCloud {key} · Weather Underground {pws}',
         temp=temp, tmin=tmin, tmax=tmax, rh=rh,
         dewpoint=n(r'DEW POINT\s+([+-]?[\d.,]+)\s*°C', -80, 65),
         pressure_hpa=n(r'Pressione\s+([\d.,]+)\s*hPa', 850, 1100),
@@ -1025,13 +1037,21 @@ def parse_meteocloud_guspini(page, now=None):
     )
 
 
-def fetch_meteocloud_guspini():
-    request = urllib.request.Request(METEOCLOUD_GUSPINI_URL, headers={
+def fetch_meteocloud(key):
+    request = urllib.request.Request(meteocloud_url(key), headers={
         'User-Agent': 'Mozilla/5.0 (compatible; SardegnaMeteoLive)',
         'Accept-Language': 'it-IT,it;q=0.9', 'Cache-Control': 'no-cache'})
     with urllib.request.urlopen(request, timeout=30) as response:
         page = response.read().decode(response.headers.get_content_charset() or 'utf-8', 'replace')
-    return parse_meteocloud_guspini(page)
+    return parse_meteocloud(page, key)
+
+
+def parse_meteocloud_guspini(page, now=None):
+    return parse_meteocloud(page, 810, now)
+
+
+def fetch_meteocloud_guspini():
+    return fetch_meteocloud(810)
 
 
 def dms_coordinate(text):
@@ -1491,7 +1511,7 @@ def main():
         previous = json.loads(OUTPUT.read_text())
     except (OSError, ValueError):
         previous = {}
-    payload = collect([('domusnovas-meteo', fetch_domusnovas), ('domusnovas-meteonovas-ecowitt', fetch_meteonovas), ('liceo-alberti-cagliari', fetch_alberti), ('geremeas-weatherlink', fetch_geremeas), ('olbia-weatherlink', fetch_olbia), ('porto-rafael-weatherlink', fetch_porto_rafael), ('monte-lusei-weatherlink', fetch_lusei), ('collinas-weatherlink', fetch_collinas), ('costa-corallina-weatherlink', fetch_corallina), ('uta-weatherlink', fetch_uta), ('iglesias-marco-polo-ecowitt', fetch_iglesias), ('quartu-quartumeteo', fetch_quartumeteo), ('desulo-bakumeteo', fetch_desulo), ('bitti-sardegna-clima', fetch_bitti), ('chia-meteochia', fetch_chia), ('san-sperate-meteolive', fetch_san_sperate), ('sinnai-meteosinnai', fetch_sinnai), ('santantioco-meteo2', fetch_santantioco_centro), ('guspini-meteocloud-810', fetch_meteocloud_guspini), ('villacidro-meteoman', fetch_meteoman), ('decimomannu-meteoproject', fetch_decimomannu), ('siniscola-la-caletta', fetch_caletta), ('alghero-punta-negra', fetch_punta_negra), ('sant-antioco', fetch_sant_antioco), ('isola-rossa', fetch_isola_rossa)] + [(station['station_id'], lambda station=station: fetch_panoramicams(station)) for station in PANORAMICAMS_STATIONS] + [('tonarameteo', fetch_tonara), ('laconimeteo', fetch_laconi), ('serramannameteo', fetch_serramanna), ('meanasardometeo-peldu-murone', fetch_meana), ('meanasardometeo-nolza', fetch_nolza), ('meanasardometeo-santelias', fetch_santelias)] + [('oroseimeteo-' + key, lambda key=key: fetch_oroseimeteo(key)) for key in OROSEIMETEO_STATIONS], previous)
+    payload = collect([('domusnovas-meteo', fetch_domusnovas), ('domusnovas-meteonovas-ecowitt', fetch_meteonovas), ('liceo-alberti-cagliari', fetch_alberti), ('geremeas-weatherlink', fetch_geremeas), ('olbia-weatherlink', fetch_olbia), ('porto-rafael-weatherlink', fetch_porto_rafael), ('monte-lusei-weatherlink', fetch_lusei), ('collinas-weatherlink', fetch_collinas), ('costa-corallina-weatherlink', fetch_corallina), ('uta-weatherlink', fetch_uta), ('iglesias-marco-polo-ecowitt', fetch_iglesias), ('quartu-quartumeteo', fetch_quartumeteo), ('desulo-bakumeteo', fetch_desulo), ('bitti-sardegna-clima', fetch_bitti), ('chia-meteochia', fetch_chia), ('san-sperate-meteolive', fetch_san_sperate), ('sinnai-meteosinnai', fetch_sinnai), ('santantioco-meteo2', fetch_santantioco_centro), ('guspini-meteocloud-810', fetch_meteocloud_guspini), ('carbonia-meteocloud-630', lambda: fetch_meteocloud(630)), ('carbonia-meteocloud-803', lambda: fetch_meteocloud(803)), ('carbonia-meteocloud-802', lambda: fetch_meteocloud(802)), ('villacidro-meteoman', fetch_meteoman), ('decimomannu-meteoproject', fetch_decimomannu), ('siniscola-la-caletta', fetch_caletta), ('alghero-punta-negra', fetch_punta_negra), ('sant-antioco', fetch_sant_antioco), ('isola-rossa', fetch_isola_rossa)] + [(station['station_id'], lambda station=station: fetch_panoramicams(station)) for station in PANORAMICAMS_STATIONS] + [('tonarameteo', fetch_tonara), ('laconimeteo', fetch_laconi), ('serramannameteo', fetch_serramanna), ('meanasardometeo-peldu-murone', fetch_meana), ('meanasardometeo-nolza', fetch_nolza), ('meanasardometeo-santelias', fetch_santelias)] + [('oroseimeteo-' + key, lambda key=key: fetch_oroseimeteo(key)) for key in OROSEIMETEO_STATIONS], previous)
     OUTPUT.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n')
     for row in payload['stations']:
         print(row['station_id'], row['last'])
