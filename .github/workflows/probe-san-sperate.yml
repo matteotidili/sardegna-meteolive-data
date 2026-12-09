@@ -31,13 +31,12 @@ jobs:
               def handle_data(self, data):
                   if not self.hidden and data.strip(): self.text.append(data.strip())
           urls = [
-              'https://santantiocometeo2.altervista.org/meteo/',
-              'https://santantiocometeo2.altervista.org/meteo/index.php',
-              'https://santantiocometeo2.altervista.org/meteo/climatedataout.html',
-              'https://santantiocometeo2.altervista.org/meteo/clientraw.txt',
-              'http://www.santantiocometeo2.altervista.org/meteo/',
-              'http://santantiocometeo2.altervista.org/meteo/',
-              'https://santantiocometeo2.altervista.org/meteo/wxabout.php',
+              'http://sangavinometeo.altervista.org/',
+              'https://sangavinometeo.altervista.org/',
+              'http://sangavinometeo.altervista.org/index.php',
+              'http://sangavinometeo.altervista.org/wxindex.php',
+              'http://sangavinometeo.altervista.org/clientraw.txt',
+              'http://sangavinometeo.altervista.org/wxabout.php',
           ]
           def check(url):
               try:
