@@ -990,7 +990,7 @@ METEOCLOUD_STATIONS = {
     651: ("guasila-meteocloud-651", "Cagliari", "Via Eugenio Montale", "IGUASI1", 39.557, 9.042, 212),
     634: ("capoterra-frutti-doro-meteocloud-634", "Capoterra", "Via dei Giacinti", "ISARDEGN67", 39.144, 9.014, 5),
     820: ("goni-meteocloud-820", "Maracalagonis", "Strada Provinciale 23", "IGONI2", 39.565, 9.266, 550),
-    657: ("dorgali-concaedonnu-meteocloud-657", "Dorgali", "Strada Statale 125 Orientale Sarda", "IDORGA3", 40.282, 9.591, 438),
+    657: ("dorgali-concaedonnu-meteocloud-657", "Dorgali", "Strada Statale 125 Orientale Sarda", "IDORGA3", 40.282, 9.591, 139),
     821: ("nuoro-noddule-meteocloud-821", "Nuoro", "Strada Statale 389 di Buddusò e del Correboi", "INUORO10", 40.387, 9.283, 747),
     648: ("ovodda-murunzone-meteocloud-648", "Ovodda", "Via Grazia Deledda", "IOVODD2", 40.095, 9.162, 720),
     654: ("tertenia-sa-focixedda-meteocloud-654", "Tertenia", "Sa Focixedda", "ITERTE12", 39.693, 9.644, 19),
