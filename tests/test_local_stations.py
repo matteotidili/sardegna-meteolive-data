@@ -716,5 +716,33 @@ class MeteoCloudAdditionalStationsTests(unittest.TestCase):
         self.assertEqual(len(ids), 5)
 
 
+class MeteoCloudSouthernStationsTests(unittest.TestCase):
+    def test_corrected_localities_and_native_observations(self):
+        now = datetime(2026, 12, 9, 16, 57, tzinfo=timezone.utc)
+        cases = [
+            (473, "Assemini", "Via Caravaggio", "IASSEM10", "Assemini – Via Caravaggio", 6, 13.2, 2.2, 17.9, 69, 0.0, "WNW", 0.0, 0.0, 0.0),
+            (627, "Cagliari", "Piazza Svizzera", "ICAGLI51", "Cagliari – Genneruxi", 14, 13.5, 6.7, 17.6, 71, 13.3, "NNW", 18.0, 29.5, 0.0),
+            (651, "Cagliari", "Via Eugenio Montale", "IGUASI1", "Guasila", 212, 11.3, 4.2, 14.5, 73, 20.5, "NW", 27.4, 45.7, 0.41),
+            (634, "Capoterra", "Via dei Giacinti", "ISARDEGN67", "Capoterra – Frutti d’Oro", 5, 14.0, 4.3, 15.1, 65, 12.2, "NNW", 27.4, 27.4, 0.0),
+            (820, "Maracalagonis", "Strada Provinciale 23", "IGONI2", "Goni – Pranu Muttedu", 550, 10.4, 2.3, 13.8, 76, 20.9, "WNW", 20.9, 27.4, 0.0),
+        ]
+        for key, city, street, pws, name, elev, temp, low, high, rh, wind, direction, gust, peak, rain in cases:
+            with self.subTest(key=key):
+                page = (f'{city} — {street} Italy · Sardegna {elev} m s.l.m. '
+                        f'2026-12-09 17:55:00 (UTC+1) {pws} Dati Forniti da: provider ONLINE '
+                        f'Temperatura {temp} °C ▼ {low} °C 01:00:06 ▲ {high} °C 13:15:00 '
+                        f'Umidità {rh} % Vento {wind} Km/h Dir.Attuale: {direction} '
+                        f'Raff.: {gust} Km/h Max Raff.: {peak} Km/h 16:05:06 '
+                        f'Pioggia Giorn. {rain} mm Rain Rate: 0.00 mm/h')
+                row = collector.parse_meteocloud(page, key, now)
+                self.assertEqual(row['name'], name)
+                self.assertEqual(row['last'], '2026-12-09T16:55:00+00:00')
+                self.assertEqual(row['elev'], elev)
+                self.assertEqual((row['temp'], row['tmin'], row['tmax'], row['rh']), (temp, low, high, rh))
+                self.assertEqual((row['wind_kmh'], row['gust_kmh'], row['gust_day_max_kmh'], row['rain_today']), (wind, gust, peak, rain))
+                with self.assertRaises(ValueError):
+                    collector.parse_meteocloud(page.replace(pws, 'OTHERSTATION'), key, now)
+
+
 if __name__ == '__main__':
     unittest.main()
