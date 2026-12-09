@@ -594,5 +594,33 @@ class SantAntiocoCentroTests(unittest.TestCase):
             collector.parse_santantioco_centro(page.replace('09/12/2026', '08/12/2026'), now)
 
 
+class MeteoCloudGuspiniTests(unittest.TestCase):
+    page = ('Guspini — Via Aldo Moro Italy · Sardegna · Sud Sardegna 94 m s.l.m. '
+            '2026-12-09 17:00:53 (UTC+1) IGUSPI1 Dati Forniti da: Wunderground ONLINE '
+            'Temperatura 12.8 °C ▼ 1.4 °C 05:15:53 ▲ 15.9 °C 14:00:54 '
+            'Umidità 72 % Pressione 1022.99 hPa Vento 1.6 Km/h Dir.Attuale: W '
+            'Raff.: 22.5 Km/h Max Raff.: 25.7 Km/h 16:45:53 '
+            'Pioggia Giorn. 0.25 mm Rain Rate: 0.00 mm/h DEW POINT 7.8 °C')
+    now = datetime(2026, 12, 9, 16, 13, tzinfo=timezone.utc)
+
+    def test_native_values(self):
+        row = collector.parse_meteocloud_guspini(self.page, self.now)
+        self.assertEqual(row['last'], '2026-12-09T16:00:53+00:00')
+        self.assertEqual((row['temp'], row['tmin'], row['tmax']), (12.8, 1.4, 15.9))
+        self.assertEqual((row['gust_kmh'], row['gust_day_max_kmh']), (22.5, 25.7))
+        self.assertEqual((row['wind_dir'], row['rain_today'], row['rain_rate']), (270, 0.25, 0))
+        self.assertEqual((row['lat'], row['lon'], row['elev']), (39.546, 8.648, 94))
+
+    def test_reject_stale_wrong_identity_offline_and_zero_humidity(self):
+        for a,b in [('2026-12-09','2026-12-08'), ('IGUSPI1','IGUSPI5'),
+                    ('ONLINE','OFFLINE'), ('Umidità 72','Umidità 0')]:
+            with self.assertRaises(ValueError):
+                collector.parse_meteocloud_guspini(self.page.replace(a,b), self.now)
+
+    def test_zero_temperature_is_not_missing(self):
+        row = collector.parse_meteocloud_guspini(self.page.replace('Temperatura 12.8','Temperatura 0.0').replace('▼ 1.4','▼ -1.4'), self.now)
+        self.assertEqual(row['temp'], 0)
+
+
 if __name__ == '__main__':
     unittest.main()
