@@ -575,5 +575,24 @@ class SinnaiTests(unittest.TestCase):
             collector.parse_sinnai(page.replace('ONLINE', 'OFFLINE'), now)
 
 
+
+class SantAntiocoCentroTests(unittest.TestCase):
+    def test_native_meteobridge_fields(self):
+        page = ('Stazione meteo amatoriale di: Sant Antioco Dati ricevuti : 09/12/2026 15:01 '
+                'Temperatura: 15.2°C Umidità: 64 % P.to Rugiada: 8.4°C '
+                'Vento: ONO 20.5 km/h Raffica: 23.8 km/h Barometro: 1026.4 hPa '
+                'Pioggia odierna: 1.6 mm Oggi Ieri Max: 16.8°C 13:27 15.9°C 13:08 '
+                'Min: 4.8°C 01:44 5.2°C 07:32 Oggi: 31.3 km/h 14:26 Gust Month: 33.1 km/h '
+                'Accumulo (/hr): 0.0 mm')
+        now = datetime(2026, 12, 9, 14, 2, tzinfo=timezone.utc)
+        row = collector.parse_santantioco_centro(page, now)
+        self.assertEqual(row['last'], '2026-12-09T14:01:00+00:00')
+        self.assertEqual((row['temp'], row['tmin'], row['tmax']), (15.2, 4.8, 16.8))
+        self.assertEqual((row['gust_kmh'], row['gust_day_max_kmh']), (23.8, 31.3))
+        self.assertEqual((row['rain_today'], row['rain_rate'], row['wind_dir']), (1.6, 0, 292.5))
+        with self.assertRaises(ValueError):
+            collector.parse_santantioco_centro(page.replace('09/12/2026', '08/12/2026'), now)
+
+
 if __name__ == '__main__':
     unittest.main()
