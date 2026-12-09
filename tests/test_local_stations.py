@@ -855,5 +855,36 @@ class MeteoCloudNorthernStationsTests(unittest.TestCase):
                 self.assertEqual((row['tmin'], row['tmax']), (low, high))
 
 
+class MeteoCloudAdditionalNorthernStationsTests(unittest.TestCase):
+    def test_native_observations_and_geographic_names(self):
+        now = datetime(2026, 12, 9, 17, 26, tzinfo=timezone.utc)
+        cases = [
+            (825, "Ploaghe", "Strada Provinciale 76 Ploaghe - Fenosu", "IPLOAG1", "Ploaghe – Bilione", 523, 6.8, 3.9, 11.6, 88, 0.0, "N", 0.0, 7.2),
+            (632, "Porto Torres", "Via Ludovico Ariosto", "IPORTO448", "Porto Torres – Via Ludovico Ariosto", 22, 12.2, 7.2, 14.9, 69, 17.9, "SSW", 19.0, 30.9),
+            (661, "Sant'Antonio di Gallura", "Via santu jacu", "ISANTA1180", "Sant’Antonio di Gallura – San Giacomo", 299, 9.1, 9.1, 12.6, 79, 15.4, "WSW", 17.2, 30.1),
+            (642, "Santa Teresa Gallura", "Via James Cook", "ISANTA2106", "Santa Teresa Gallura – Via James Cook", 82, 11.7, 11.1, 15.0, 76, 2.4, "SE", 2.4, 13.7),
+            (643, "Valledoria", "Via Guglielmo Marconi", "IBADESI2", "Badesi – Settore ovest", 116, 10.8, 10.7, 14.0, 78, 3.2, "W", 16.1, 38.6),
+            (645, "Villanova Monteleone", "Strada Vicinale Sa Serra Rios de Campu Bena 'e Creja", "IVILLA1646", "Villanova Monteleone – Sa Serra", 542, 6.9, 6.8, 10.2, 86, 3.6, "N", 3.6, 16.6),
+        ]
+        for key, city, street, pws, name, elev, temp, low, high, rh, wind, direction, gust, peak in cases:
+            with self.subTest(key=key):
+                page = (f'{city} — {street} Italy · Sardegna {elev} m s.l.m. '
+                        f'2026-12-09 18:25:00 (UTC+1) {pws} Dati Forniti da: Wunderground ONLINE '
+                        f'Temperatura {temp} °C ▼ {low} °C 01:00:00 ▲ {high} °C 13:15:00 '
+                        f'Umidità {rh} % Vento {wind} Km/h Dir.Attuale: {direction} '
+                        f'Raff.: {gust} Km/h Max Raff.: {peak} Km/h 14:15:00 '
+                        'Pioggia Giorn. 0.00 mm Rain Rate: 0.00 mm/h')
+                row = collector.parse_meteocloud(page, key, now)
+                self.assertEqual(row['name'], name)
+                self.assertEqual(row['last'], '2026-12-09T17:25:00+00:00')
+                self.assertEqual(row['elev'], elev)
+                self.assertEqual((row['temp'], row['tmin'], row['tmax'], row['rh']), (temp, low, high, rh))
+                self.assertEqual((row['wind_kmh'], row['gust_kmh'], row['gust_day_max_kmh']), (wind, gust, peak))
+                with self.assertRaises(ValueError):
+                    collector.parse_meteocloud(page.replace(pws, 'OTHERSTATION'), key, now)
+                collector.add_sampled_temperature_extremes([row], {})
+                self.assertEqual((row['tmin'], row['tmax']), (low, high))
+
+
 if __name__ == '__main__':
     unittest.main()
