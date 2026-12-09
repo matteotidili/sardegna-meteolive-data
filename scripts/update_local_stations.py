@@ -968,6 +968,72 @@ def fetch_santantioco_centro():
     return parse_santantioco_centro(page)
 
 
+METEOCLOUD_GUSPINI_URL = 'https://www.meteocloud.it/rete/popup/popupdati.php?a=810&tc=c&lang=it'
+
+
+def parse_meteocloud_guspini(page, now=None):
+    parser = PageText()
+    parser.feed(page)
+    text = ' '.join(' '.join(parser.parts).split())
+    if not re.search(r'Guspini\s*[—–-]\s*Via Aldo Moro\b', text, re.I) or not re.search(r'\bIGUSPI1\b', text):
+        raise ValueError('MeteoCloud Guspini station identity changed')
+    if not re.search(r'\bONLINE\b', text) or re.search(r'\bOFFLINE\b', text):
+        raise ValueError('MeteoCloud Guspini offline')
+    stamp = re.search(r'(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s*\(UTC([+-]\d{1,2})(?::(\d{2}))?\)', text)
+    if not stamp:
+        raise ValueError('MeteoCloud observation timestamp missing')
+    offset = int(stamp[2]) * 60 + (int(stamp[3] or 0) * (-1 if stamp[2].startswith('-') else 1))
+    observed = datetime.strptime(stamp[1], '%Y-%m-%d %H:%M:%S').replace(tzinfo=timezone(timedelta(minutes=offset))).astimezone(timezone.utc)
+    now = now or datetime.now(timezone.utc)
+    if observed > now + timedelta(minutes=5) or now - observed > timedelta(minutes=90):
+        raise ValueError('MeteoCloud observation outside freshness window')
+    today = observed.astimezone(ZoneInfo('Europe/Rome')).date() == now.astimezone(ZoneInfo('Europe/Rome')).date()
+    def n(pattern, lo, hi):
+        match = re.search(pattern, text, re.I)
+        value = number_value(match[1]) if match else None
+        return value if value is not None and lo <= value <= hi else None
+    temp = n(r'Temperatura\s+([+-]?[\d.,]+)\s*°C', -60, 65)
+    rh = n(r'Umidità\s+([\d.,]+)\s*%', 0, 100)
+    if temp is None or rh == 0:
+        raise ValueError('MeteoCloud outdoor sensor unavailable or invalid')
+    extrema = re.search(r'Temperatura\s+[+-]?[\d.,]+\s*°C\s*▼\s*([+-]?[\d.,]+)\s*°C\s+\d{2}:\d{2}:\d{2}\s*▲\s*([+-]?[\d.,]+)\s*°C', text)
+    tmin = number_value(extrema[1]) if today and extrema else None
+    tmax = number_value(extrema[2]) if today and extrema else None
+    if tmin is not None and not -60 <= tmin <= temp + 0.2:
+        tmin = None
+    if tmax is not None and not temp - 0.2 <= tmax <= 65:
+        tmax = None
+    direction = re.search(r'Dir\.Attuale:\s*([NSEWO]{1,3})\b', text, re.I)
+    peak = n(r'Max Raff\.:\s*([\d.,]+)\s*km/h', 0, 360) if today else None
+    return dict(
+        station_id='guspini-meteocloud-810', name='Guspini – Via Aldo Moro',
+        lat=39.546, lon=8.648, elev=94,
+        location_precision='provider_reported', location_source='https://www.wunderground.com/dashboard/pws/IGUSPI1',
+        source_url=METEOCLOUD_GUSPINI_URL, last=observed.isoformat(),
+        observation_type='MeteoCloud 810 · Weather Underground IGUSPI1',
+        temp=temp, tmin=tmin, tmax=tmax, rh=rh,
+        dewpoint=n(r'DEW POINT\s+([+-]?[\d.,]+)\s*°C', -80, 65),
+        pressure_hpa=n(r'Pressione\s+([\d.,]+)\s*hPa', 850, 1100),
+        wind_kmh=n(r'Vento\s+([\d.,]+)\s*km/h', 0, 250),
+        wind_dir=compass_degrees(direction[1]) if direction else None,
+        gust_kmh=n(r'(?<!Max )Raff\.:\s*([\d.,]+)\s*km/h', 0, 360),
+        gust_kmh_semantics='instantaneous',
+        gust_day_max_kmh=peak, gust_day_source='provider_reported_daily' if peak is not None else None,
+        rain_today=n(r'Pioggia Giorn\.\s*([\d.,]+)\s*mm', 0, 2000) if today else None,
+        rain_rate=n(r'Rain Rate:\s*([\d.,]+)\s*mm/h', 0, 2000),
+        rain_48h=None,
+    )
+
+
+def fetch_meteocloud_guspini():
+    request = urllib.request.Request(METEOCLOUD_GUSPINI_URL, headers={
+        'User-Agent': 'Mozilla/5.0 (compatible; SardegnaMeteoLive)',
+        'Accept-Language': 'it-IT,it;q=0.9', 'Cache-Control': 'no-cache'})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        page = response.read().decode(response.headers.get_content_charset() or 'utf-8', 'replace')
+    return parse_meteocloud_guspini(page)
+
+
 def dms_coordinate(text):
     nums = re.findall(r'\d+(?:\.\d+)?', str(text))
     if len(nums) != 3:
@@ -1425,7 +1491,7 @@ def main():
         previous = json.loads(OUTPUT.read_text())
     except (OSError, ValueError):
         previous = {}
-    payload = collect([('domusnovas-meteo', fetch_domusnovas), ('domusnovas-meteonovas-ecowitt', fetch_meteonovas), ('liceo-alberti-cagliari', fetch_alberti), ('geremeas-weatherlink', fetch_geremeas), ('olbia-weatherlink', fetch_olbia), ('porto-rafael-weatherlink', fetch_porto_rafael), ('monte-lusei-weatherlink', fetch_lusei), ('collinas-weatherlink', fetch_collinas), ('costa-corallina-weatherlink', fetch_corallina), ('uta-weatherlink', fetch_uta), ('iglesias-marco-polo-ecowitt', fetch_iglesias), ('quartu-quartumeteo', fetch_quartumeteo), ('desulo-bakumeteo', fetch_desulo), ('bitti-sardegna-clima', fetch_bitti), ('chia-meteochia', fetch_chia), ('san-sperate-meteolive', fetch_san_sperate), ('sinnai-meteosinnai', fetch_sinnai), ('santantioco-meteo2', fetch_santantioco_centro), ('villacidro-meteoman', fetch_meteoman), ('decimomannu-meteoproject', fetch_decimomannu), ('siniscola-la-caletta', fetch_caletta), ('alghero-punta-negra', fetch_punta_negra), ('sant-antioco', fetch_sant_antioco), ('isola-rossa', fetch_isola_rossa)] + [(station['station_id'], lambda station=station: fetch_panoramicams(station)) for station in PANORAMICAMS_STATIONS] + [('tonarameteo', fetch_tonara), ('laconimeteo', fetch_laconi), ('serramannameteo', fetch_serramanna), ('meanasardometeo-peldu-murone', fetch_meana), ('meanasardometeo-nolza', fetch_nolza), ('meanasardometeo-santelias', fetch_santelias)] + [('oroseimeteo-' + key, lambda key=key: fetch_oroseimeteo(key)) for key in OROSEIMETEO_STATIONS], previous)
+    payload = collect([('domusnovas-meteo', fetch_domusnovas), ('domusnovas-meteonovas-ecowitt', fetch_meteonovas), ('liceo-alberti-cagliari', fetch_alberti), ('geremeas-weatherlink', fetch_geremeas), ('olbia-weatherlink', fetch_olbia), ('porto-rafael-weatherlink', fetch_porto_rafael), ('monte-lusei-weatherlink', fetch_lusei), ('collinas-weatherlink', fetch_collinas), ('costa-corallina-weatherlink', fetch_corallina), ('uta-weatherlink', fetch_uta), ('iglesias-marco-polo-ecowitt', fetch_iglesias), ('quartu-quartumeteo', fetch_quartumeteo), ('desulo-bakumeteo', fetch_desulo), ('bitti-sardegna-clima', fetch_bitti), ('chia-meteochia', fetch_chia), ('san-sperate-meteolive', fetch_san_sperate), ('sinnai-meteosinnai', fetch_sinnai), ('santantioco-meteo2', fetch_santantioco_centro), ('guspini-meteocloud-810', fetch_meteocloud_guspini), ('villacidro-meteoman', fetch_meteoman), ('decimomannu-meteoproject', fetch_decimomannu), ('siniscola-la-caletta', fetch_caletta), ('alghero-punta-negra', fetch_punta_negra), ('sant-antioco', fetch_sant_antioco), ('isola-rossa', fetch_isola_rossa)] + [(station['station_id'], lambda station=station: fetch_panoramicams(station)) for station in PANORAMICAMS_STATIONS] + [('tonarameteo', fetch_tonara), ('laconimeteo', fetch_laconi), ('serramannameteo', fetch_serramanna), ('meanasardometeo-peldu-murone', fetch_meana), ('meanasardometeo-nolza', fetch_nolza), ('meanasardometeo-santelias', fetch_santelias)] + [('oroseimeteo-' + key, lambda key=key: fetch_oroseimeteo(key)) for key in OROSEIMETEO_STATIONS], previous)
     OUTPUT.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n')
     for row in payload['stations']:
         print(row['station_id'], row['last'])
