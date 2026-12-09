@@ -43,7 +43,7 @@ jobs:
                   d = json.load(r)
                   print('PUBLIC READ RESPONSE', r.status, 'keys', list(d) if isinstance(d,dict) else type(d).__name__)
                   if isinstance(d, dict):
-                      print('code', d.get('code'), 'message', str(d.get('msg', d.get('message','')))[:200])
+                      print('code', d.get('errcode', d.get('code')), 'message', str(d.get('errmsg', d.get('msg', d.get('message',''))))[:200])
                       for k,v in d.items():
                           if isinstance(v,dict):
                               print('object', k, 'keys', list(v)[:80])
