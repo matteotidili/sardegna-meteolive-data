@@ -1,6 +1,12 @@
 name: Test catalogo AROME e palette
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/arome_parameters.py'
+      - 'scripts/update_arome_hd.py'
+      - 'tests/test_arome_extended.py'
+      - '.github/workflows/test-arome-extended.yml'
   push:
     branches: [main]
     paths:
