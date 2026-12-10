@@ -23,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from arome_parameters import Renderer, unpack, STOPS, PARAMETERS
+from arome_parameters import Renderer, unpack, PARAMETERS, PALETTE_VERSION, palette_image, PALETTE_CONFIG
 from arome_numeric import ENCODINGS as NUMERIC_ENCODINGS, NumericRunWriter
 
 BASE = "https://meteofrance-pnt.s3.rbx.io.cloud.ovh.net"
@@ -39,12 +39,7 @@ BOUNDING = {"west":-12.0, "east":16.0, "south":37.5, "north":47.5}
 # Dataset originale EURW1S100; si verifichino sempre i valori effettivi del GRIB.
 GRID_LON_0, GRID_LAT_0, GRID_RES = -12.0, 55.4, 0.01
 MAX_LEAD = 51  # massimo ufficiale; la corsa pubblicata può essere parziale
-PALETTE = [
-    (0.00,(0,0,0)), (0.10,(125,226,255)), (0.50,(45,153,238)),
-    (1.00,(34,187,197)), (2.00,(50,183,101)), (5.00,(224,213,50)),
-    (10.0,(242,145,43)), (20.0,(224,61,52)), (40.0,(180,42,160)),
-    (80.0,(255,132,232))
-]
+PALETTE = PALETTE_CONFIG["scales"]["precip_lamma_1h"]["intervals"]
 NUMERIC_DATA_REVISION = 2
 NUMERIC_RELEASE_BASE = "https://github.com/matteotidili/sardegna-meteolive-data/releases/download/arome-numeric-{run}-r{revision}"
 
@@ -128,12 +123,8 @@ def crop_geometry():
     ]
 
 def rgba_from_mm(data):
-    valid=np.isfinite(data)&(data>=.10)
-    v=np.nan_to_num(data,nan=0,posinf=0,neginf=0)
-    rgb=np.stack([np.interp(v,[x for x,_ in PALETTE],[y[i] for _,y in PALETTE])
-                  for i in range(3)],axis=-1).astype(np.uint8)
-    alpha=np.where(valid,np.interp(v,[0.1,1,5,10,25,80],[110,155,185,210,225,235]),0).astype(np.uint8)
-    return np.dstack((rgb,alpha))
+    """Use exactly the same LaMMA discrete classes as the product WebP and legend."""
+    return np.asarray(palette_image(data, PARAMETERS["rain_1h"]["scale"]))
 
 def parse_cycle(value):
     """Parse an explicit UTC AROME run identifier and reject non-cycle timestamps."""
@@ -157,6 +148,13 @@ def run():
         current_manifest=json.loads(META.read_text(encoding="utf-8"))
     if COMPLETE_META.exists():
         complete_manifest=json.loads(COMPLETE_META.read_text(encoding="utf-8"))
+
+    # Rebuild the latest complete cycle before accepting newer partial cycles.
+    # This prevents old-color rasters from remaining visible in forecast-complete.json.
+    if (not requested and complete_manifest
+            and complete_manifest.get("palette_version") != PALETTE_VERSION):
+        requested=str(complete_manifest["run_time"])
+        print("Rigenero atomicamente la corsa completa per la palette",PALETTE_VERSION,requested,flush=True)
 
     if requested:
         cycle=parse_cycle(requested)
@@ -216,22 +214,16 @@ def run():
                 and len(existing.get("frames",[]))>=MAX_LEAD
                 and existing.get("domain")=="EURW1S100-WesternMediterranean-H51"
                 and len(existing.get("parameters",{}))==len(PARAMETERS)
-                # Se cambia la palette degli accumuli, rigenerare il ciclo H+51
-                # anche quando i GRIB appartengono alla stessa corsa già pubblicata.
-                # Confrontiamo le soglie effettive con quelle dei raster, non il solo run_time.
-                and existing.get("parameters",{}).get("rain_acc",{}).get("scale")=="precip_total"
-                and existing.get("hourly_precip_stops")==[
-                    [value,list(color)] for value,color in PALETTE if value>0
-                ]
-                and existing.get("parameters",{}).get("rain_acc",{}).get("stops")==[
-                    [value,list(color)] for value,color in STOPS["precip_total"]
-                ]
+                and existing.get("palette_version")==PALETTE_VERSION
                 and existing.get("numeric_revision")==NUMERIC_DATA_REVISION
                 and len(existing.get("numeric_fields",{}))==len(NUMERIC_ENCODINGS)
                 and existing.get("publication_status","complete")=="complete"):
                 print("Ciclo invariato: nessuna modifica",flush=True)
                 return
         except (ValueError,OSError):pass
+    if existing and existing.get("palette_version") != PALETTE_VERSION:
+        print("Palette AROME non aggiornata: rielaboro da H+01 tutti i raster",flush=True)
+        existing={}
     existing_leads=[int(frame["lead_hours"]) for frame in existing.get("frames",[])] if existing.get("run_time")==iso(cycle) else []
     next_lead=max(existing_leads,default=0)+1
     requested_through=os.environ.get("AROME_AVAILABLE_THROUGH","").strip()
@@ -248,10 +240,11 @@ def run():
     rows,cols=window[1]-window[0],window[3]-window[2]
     print("Raster:",cols,"x",rows,"bounds",bounds,flush=True)
     run_id=iso(cycle).replace("-","").replace(":","").replace("Z","Z")
+    asset_run_id=f"{run_id}-p{PALETTE_VERSION}"
     state_dir=Path(os.environ.get("RUNNER_TEMP",tempfile.gettempdir()))/"arome-state"
     state_dir.mkdir(parents=True,exist_ok=True)
     state_path=state_dir/f"{run_id}.npz"
-    renderer=Renderer(OUT,run_id)
+    renderer=Renderer(OUT,asset_run_id)
     previous_components=None
     if existing_leads:
         restored=False
@@ -306,7 +299,7 @@ def run():
         previous_components=sp2
         hourly=products["rain_1h"]
         filename=f"precip_h{lead:02d}.png"
-        run_root=OUT/"runs"/run_id
+        run_root=OUT/"runs"/asset_run_id
         run_root.mkdir(parents=True,exist_ok=True)
         Image.fromarray(rgba_from_mm(hourly),"RGBA").save(run_root/filename,optimize=True)
         maximum=float(np.nanmax(hourly))
@@ -314,7 +307,7 @@ def run():
             "lead_hours":lead,
             "valid_time":iso(cycle+dt.timedelta(hours=lead)),
             "accumulation_hours":1,
-            "image":f"data/arome/runs/{run_id}/{filename}",
+            "image":f"data/arome/runs/{asset_run_id}/{filename}",
             "max_mm":round(maximum,1)
         })
         print("Frame",lead,filename,"max",round(maximum,1),"size",(run_root/filename).stat().st_size,flush=True)
@@ -339,12 +332,13 @@ def run():
         write_json_atomic(OUT/"forecast-complete.json",existing)
     meta={
         "model":"AROME-France HD",
+        "palette_version":PALETTE_VERSION,
         "domain":"EURW1S100-WesternMediterranean-H51",
         "parameters":renderer.manifest(),
-        # Palette precisa del raster orario: il frontend non deve inventare
-        # soglie o colori indipendenti dai PNG generati dal backend.
-        "hourly_precip_stops":[[value,list(color)] for value,color in PALETTE if value>0],
-        "product_path_template":f"data/arome/runs/{run_id}/products/{{parameter}}/h{{lead:02d}}.webp",
+        # Alias deprecato mantenuto per i client in cache; il prodotto attuale
+        # usa esclusivamente le classi discrete centralizzate in parameters.rain_1h.
+        "hourly_precip_stops":[],
+        "product_path_template":f"data/arome/runs/{asset_run_id}/products/{{parameter}}/h{{lead:02d}}.webp",
         "product_count":len(renderer.manifest()),
         "numeric_revision":NUMERIC_DATA_REVISION+1,
         "numeric_schema_version":2,
