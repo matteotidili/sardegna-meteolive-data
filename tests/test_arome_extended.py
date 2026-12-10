@@ -38,7 +38,8 @@ class AromeExtendedTests(unittest.TestCase):
         sp3 = {"sim_ir": a*250}
         with tempfile.TemporaryDirectory() as tmp:
             renderer = Renderer(tmp)
-            renderer.frame(1, sp1, sp2, sp3, None)
+            products = renderer.frame(1, sp1, sp2, sp3, None)
+            np.testing.assert_allclose(products["rain_1h"], a*4.5)
             self.assertEqual(renderer.frames, 19)
             self.assertEqual(set(renderer.manifest()), set(PARAMETERS))
             for key in PARAMETERS:
