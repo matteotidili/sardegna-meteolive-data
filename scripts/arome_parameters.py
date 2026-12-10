@@ -70,7 +70,7 @@ def _mask_grib_missing_values(values, missing_value):
 
 def unpack(blob, pack, lead, win):
     keep={
-        "SP1":{"2t","2r","10u","10v","max_10efg","max_10nfg","cloud_total"},
+        "SP1":{"2t","2r","10u","10v","max_10efg","max_10nfg"},
         "SP2":{"CAPE_INS","lcc","mcc","hcc","tirf","tsnowp","tgrp"},
         "SP3":set()
     }
@@ -81,11 +81,6 @@ def unpack(blob, pack, lead, win):
         while (gid:=codes_grib_new_from_file(f)) is not None:
             try:
                 name=str(codes_get(gid,"shortName"))
-                if (name=="unknown" and pack=="SP1" and
-                        int(codes_get(gid,"discipline"))==0 and
-                        int(codes_get(gid,"parameterCategory"))==6 and
-                        int(codes_get(gid,"parameterNumber"))==1):
-                    name="cloud_total"
                 if pack=="SP3" and name=="unknown" and (
                         int(codes_get(gid,"parameterCategory"))==5 and
                         int(codes_get(gid,"parameterNumber"))==7):
@@ -171,7 +166,7 @@ class Renderer:
         self.frames+=1
 
     def frame(self,lead,sp1,sp2,sp3,previous_sp2,write=True):
-        required={"2t","2r","10u","10v","max_10efg","max_10nfg","cloud_total"}
+        required={"2t","2r","10u","10v","max_10efg","max_10nfg"}
         if set(sp1)!=required:raise RuntimeError("SP1 incomplete")
         temp=sp1["2t"]-273.15
         rh=np.clip(sp1["2r"],1,100)
@@ -216,7 +211,7 @@ class Renderer:
             "t2m":temp,"tmaxrun":self.running_max,"tminrun":self.running_min,
             "windchill":wchill,"humidex":humidex,"td2m":dewpoint,"rh2m":sp1["2r"],
             "wind10":wind,"winddir10":winddir,"gust10":gust,"gustmaxrun":self.running_gust,
-            "cape":sp2["CAPE_INS"],"cloud_total":sp1["cloud_total"],"cloud_low":sp2["lcc"],
+            "cape":sp2["CAPE_INS"],"cloud_low":sp2["lcc"],
             "cloud_mid":sp2["mcc"],"cloud_high":sp2["hcc"],
             "cloud_layers":(sp2["lcc"],sp2["mcc"],sp2["hcc"]),"rain_acc":accum,
             "rain_liquid_acc":cum_rain,"rain_1h":total,"snow_1h":ps,"graupel_1h":pg,

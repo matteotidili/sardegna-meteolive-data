@@ -15,11 +15,10 @@ from arome_numeric import ENCODINGS, NumericRunWriter, decode_grid, decode_tile,
 
 class NumericEncodingTests(unittest.TestCase):
     def test_roundtrip_error_is_bounded_and_missing_is_preserved(self):
-        self.assertEqual(len(ENCODINGS), 23)
+        self.assertEqual(len(ENCODINGS), 22)
         cases = {
             "t2m": np.array([[-12.345, 8.127, np.nan]], dtype=np.float32),
             "wind10": np.array([[0.0, 3.141, np.nan]], dtype=np.float32),
-            "cloud_total": np.array([[0.0, 58.37, 100.0, np.nan]], dtype=np.float32),
             "cape": np.array([[0.0, 1214.26, np.nan]], dtype=np.float32),
             "rain_1h": np.array([[0.0, 3.147, np.nan]], dtype=np.float32),
         }

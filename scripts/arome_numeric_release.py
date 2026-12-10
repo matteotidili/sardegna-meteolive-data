@@ -48,8 +48,8 @@ def _release_identity(tag: str) -> tuple[str, int] | None:
 def publish() -> bool:
     manifest = json.loads(FORECAST.read_text(encoding="utf-8"))
     fields = manifest.get("numeric_fields")
-    if not isinstance(fields, dict) or len(fields) != 23:
-        raise ValueError(f"AROME numerici: attesi 23 campi codificati, trovati {len(fields) if isinstance(fields, dict) else 'nessuno'}")
+    if not isinstance(fields, dict) or len(fields) != 22:
+        raise ValueError(f"AROME numerici: attesi 22 campi codificati, trovati {len(fields) if isinstance(fields, dict) else 'nessuno'}")
     shard = manifest.get("numeric_shard") or {}
     tag = str(shard.get("tag") or release_tag(manifest["run_time"], manifest.get("numeric_revision", 1)))
     # Each immutable chunk is written to a run/lead-specific directory by the
