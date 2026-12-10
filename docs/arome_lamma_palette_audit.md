@@ -179,6 +179,105 @@ CAPE [J/kg]. Classi discrete da 200 J/kg tra 800 e 3400 J/kg.
 | (3200, 3400] | [255, 160, 255] | #FFA0FF |
 | Oltre scala (> 3400) | [255, 224, 252] | #FFE0FC |
 
+## Palette Sardegna MeteoLive precedenti
+
+Queste sono le definizioni effettivamente assegnate prima dell’intervento ai sei parametri confrontati. Erano scale continue; i valori riportati sono gli stop e i colori RGB/HEX originali.
+
+### Temperatura a 2 m (T2m) — °C
+
+| Soglia | RGB | HEX |
+|---:|---:|---|
+| -15 | [100, 20, 132] | #641484 |
+| -10 | [132, 41, 186] | #8429BA |
+| -7 | [113, 60, 215] | #713CD7 |
+| -5 | [84, 70, 219] | #5446DB |
+| -3 | [40, 82, 230] | #2852E6 |
+| -1 | [36, 125, 220] | #247DDC |
+| 0 | [72, 190, 223] | #48BEDF |
+| 2 | [105, 216, 208] | #69D8D0 |
+| 4 | [120, 205, 155] | #78CD9B |
+| 6 | [130, 199, 107] | #82C76B |
+| 8 | [140, 195, 60] | #8CC33C |
+| 10 | [166, 207, 53] | #A6CF35 |
+| 15 | [207, 221, 60] | #CFDD3C |
+| 18 | [234, 233, 71] | #EAE947 |
+| 20 | [255, 237, 74] | #FFED4A |
+| 25 | [255, 197, 47] | #FFC52F |
+| 30 | [255, 150, 38] | #FF9626 |
+| 35 | [239, 48, 41] | #EF3029 |
+| 37 | [233, 43, 112] | #E92B70 |
+| 40 | [245, 141, 187] | #F58DBB |
+| 42.5 | [249, 184, 215] | #F9B8D7 |
+| 45 | [252, 224, 239] | #FCE0EF |
+| 48 | [255, 244, 250] | #FFF4FA |
+| 50 | [255, 255, 255] | #FFFFFF |
+
+### Precipitazione oraria — mm
+
+| Soglia | RGB | HEX |
+|---:|---:|---|
+| 0.1 | [125, 226, 255] | #7DE2FF |
+| 0.5 | [45, 153, 238] | #2D99EE |
+| 1 | [34, 187, 197] | #22BBC5 |
+| 2 | [50, 183, 101] | #32B765 |
+| 5 | [224, 213, 50] | #E0D532 |
+| 10 | [242, 145, 43] | #F2912B |
+| 20 | [224, 61, 52] | #E03D34 |
+| 40 | [180, 42, 160] | #B42AA0 |
+| 80 | [255, 132, 232] | #FF84E8 |
+
+### Umidità relativa a 2 m — %
+
+| Soglia | RGB | HEX |
+|---:|---:|---|
+| 0 | [166, 78, 56] | #A64E38 |
+| 20 | [216, 142, 57] | #D88E39 |
+| 40 | [232, 207, 103] | #E8CF67 |
+| 60 | [145, 200, 152] | #91C898 |
+| 80 | [73, 169, 192] | #49A9C0 |
+| 100 | [63, 108, 203] | #3F6CCB |
+
+### Vento a 10 m — km/h
+
+| Soglia | RGB | HEX |
+|---:|---:|---|
+| 0 | [44, 118, 201] | #2C76C9 |
+| 10 | [41, 169, 214] | #29A9D6 |
+| 20 | [57, 191, 147] | #39BF93 |
+| 30 | [134, 198, 72] | #86C648 |
+| 40 | [212, 216, 59] | #D4D83B |
+| 50 | [241, 190, 49] | #F1BE31 |
+| 65 | [245, 140, 45] | #F58C2D |
+| 80 | [233, 86, 49] | #E95631 |
+| 100 | [200, 47, 80] | #C82F50 |
+| 120 | [133, 37, 105] | #852569 |
+
+### Raffiche a 10 m — km/h
+
+| Soglia | RGB | HEX |
+|---:|---:|---|
+| 0 | [44, 118, 201] | #2C76C9 |
+| 20 | [41, 169, 214] | #29A9D6 |
+| 40 | [57, 191, 147] | #39BF93 |
+| 60 | [212, 216, 59] | #D4D83B |
+| 80 | [245, 140, 45] | #F58C2D |
+| 100 | [233, 86, 49] | #E95631 |
+| 120 | [200, 47, 80] | #C82F50 |
+| 140 | [133, 37, 105] | #852569 |
+
+### CAPE — J/kg
+
+| Soglia | RGB | HEX |
+|---:|---:|---|
+| 0 | [44, 103, 190] | #2C67BE |
+| 100 | [39, 177, 218] | #27B1DA |
+| 250 | [47, 190, 155] | #2FBE9B |
+| 500 | [103, 199, 92] | #67C75C |
+| 1000 | [218, 215, 58] | #DAD73A |
+| 1500 | [245, 153, 46] | #F5992E |
+| 2500 | [224, 62, 54] | #E03E36 |
+| 4000 | [130, 34, 134] | #822286 |
+
 ## Parametri senza un equivalente diretto verificato
 
 Le seguenti scale AROME restano le palette precedenti, centralizzate nel medesimo JSON ma senza attribuzione a LaMMA. Sono mantenute perché non è stato verificato un prodotto con identica grandezza fisica e identica finestra temporale: min/max dalla corsa, dew point, accumuli di corsa, neve/graupel, fasi, nubi multistrato, wind chill, humidex e infrarosso simulato. I livelli termici/di vento/umidità in quota e ulteriori indici LaMMA non vengono dichiarati equivalenti quando il campo AROME corrispondente non è nel manifest corrente.
