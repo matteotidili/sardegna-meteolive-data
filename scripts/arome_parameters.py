@@ -218,7 +218,7 @@ class Renderer:
             "cape":sp2["CAPE_INS"],"cloud_low":sp2["lcc"],
             "cloud_mid":sp2["mcc"],"cloud_high":sp2["hcc"],
             "cloud_layers":(sp2["lcc"],sp2["mcc"],sp2["hcc"]),"rain_acc":accum,
-            "rain_liquid_acc":cum_rain,"rain_1h":pr,"snow_1h":ps,"graupel_1h":pg,
+            "rain_liquid_acc":cum_rain,"rain_1h":total,"snow_1h":ps,"graupel_1h":pg,
             "snow_acc":cum_snow,"graupel_acc":cum_graupel,
             "frozen_acc":cum_snow+cum_graupel,"precip_phase":phase,
             "sim_ir":sp3["sim_ir"]-273.15
