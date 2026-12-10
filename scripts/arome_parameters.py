@@ -12,33 +12,26 @@ from PIL import Image
 from eccodes import codes_grib_new_from_file, codes_release, codes_get, codes_get_values
 
 PARAMETERS = {
-    "t2m": {"label":"Temperatura 2 m", "unit":"°C", "group":"Temperature", "scale":"temp"},
-    "tmaxrun": {"label":"Temperatura massima a 2 m", "unit":"°C", "group":"Temperature", "scale":"temp"},
-    "tminrun": {"label":"Temperatura minima a 2 m", "unit":"°C", "group":"Temperature", "scale":"temp"},
-    "windchill": {"label":"Wind chill", "unit":"°C", "group":"Temperature", "scale":"temp"},
-    "humidex": {"label":"Humidex", "unit":"indice", "group":"Temperature", "scale":"heat"},
-    "td2m": {"label":"Punto di rugiada a 2 m", "unit":"°C", "group":"Temperature", "scale":"temp"},
-    "rh2m": {"label":"Umidità relativa 2 m", "unit":"%", "group":"Atmosfera", "scale":"humidity"},
-    "wind10": {"label":"Velocità vento 10 m", "unit":"km/h", "group":"Vento", "scale":"wind"},
-    "winddir10": {"label":"Direzione di provenienza vento 10 m", "unit":"°", "group":"Vento", "scale":"winddir"},
-    "gust10": {"label":"Raffica a 10 m", "unit":"km/h", "group":"Vento", "scale":"gust"},
-    "gustmaxrun": {"label":"Raffica massima", "unit":"km/h", "group":"Vento", "scale":"gust"},
-    "cape": {"label":"CAPE", "unit":"J/kg", "group":"Instabilità", "scale":"cape"},
-    "pressure_sfc": {"label":"Pressione al suolo", "unit":"hPa", "group":"Atmosfera", "scale":"pressure_sfc"},
-    "cloud_low": {"label":"Nuvolosità bassa", "unit":"%", "group":"Nuvolosità", "scale":"cloud"},
-    "cloud_mid": {"label":"Nuvolosità media", "unit":"%", "group":"Nuvolosità", "scale":"cloud"},
-    "cloud_high": {"label":"Nuvolosità alta", "unit":"%", "group":"Nuvolosità", "scale":"cloud"},
-    "sim_refl": {"label":"Riflettività simulata", "unit":"dBZ", "group":"Instabilità", "scale":"reflectivity"},
-    "rain_acc": {"label":"Precipitazione cumulata", "unit":"mm", "group":"Precipitazioni", "scale":"precip_total"},
-    "rain_liquid_acc": {"label":"Pioggia cumulata", "unit":"mm", "group":"Precipitazioni", "scale":"precip_total"},
-    "rain_1h": {"label":"Pioggia nell'ora precedente", "unit":"mm", "group":"Precipitazioni", "scale":"precip"},
-    "snow_1h": {"label":"Neve nell'ora precedente (acqua equivalente)", "unit":"mm eq.", "group":"Precipitazioni", "scale":"precip"},
-    "graupel_1h": {"label":"Graupel nell'ora precedente (acqua equivalente)", "unit":"mm eq.", "group":"Precipitazioni", "scale":"precip"},
-    "snow_acc": {"label":"Neve cumulata (equivalente in acqua)", "unit":"mm eq.", "group":"Precipitazioni", "scale":"precip"},
-    "graupel_acc": {"label":"Graupel cumulato (equivalente in acqua)", "unit":"mm eq.", "group":"Precipitazioni", "scale":"precip"},
-    "frozen_acc": {"label":"Neve + graupel cumulati (acqua equivalente)", "unit":"mm eq.", "group":"Precipitazioni", "scale":"precip"},
-    "precip_phase": {"label":"Fase prevalente delle precipitazioni (diagnostica)", "unit":"categoria", "group":"Precipitazioni", "scale":"phase"},
-    "sim_ir": {"label":"Infrarosso simulato", "unit":"°C", "group":"Nuvolosità", "scale":"ir"}
+    # Public, selectable catalogue. Keep this order synchronized with the UI.
+    "t2m": {"label":"Temperatura a 2 m", "unit":"°C", "group":"AROME HD", "scale":"temp"},
+    "tminrun": {"label":"Temperatura minima", "unit":"°C", "group":"AROME HD", "scale":"temp"},
+    "tmaxrun": {"label":"Temperatura massima", "unit":"°C", "group":"AROME HD", "scale":"temp"},
+    "windchill": {"label":"Wind chill", "unit":"°C", "group":"AROME HD", "scale":"temp"},
+    "humidex": {"label":"Humidex", "unit":"indice", "group":"AROME HD", "scale":"heat"},
+    "td2m": {"label":"Punto di rugiada", "unit":"°C", "group":"AROME HD", "scale":"temp"},
+    "rh2m": {"label":"Umidità relativa", "unit":"%", "group":"AROME HD", "scale":"humidity"},
+    "cape": {"label":"CAPE", "unit":"J/kg", "group":"AROME HD", "scale":"cape"},
+    "rain_1h": {"label":"Precipitazione oraria HD", "unit":"mm", "group":"AROME HD", "scale":"precip"},
+    "precip_phase": {"label":"Tipo di precipitazione", "unit":"categoria", "group":"AROME HD", "scale":"phase"},
+    "rain_acc": {"label":"Precipitazione cumulata HD", "unit":"mm", "group":"AROME HD", "scale":"precip_total"},
+    "snow_1h": {"label":"Neve oraria HD", "unit":"mm eq.", "group":"AROME HD", "scale":"snow"},
+    "snow_acc": {"label":"Neve cumulata HD", "unit":"mm eq.", "group":"AROME HD", "scale":"snow_total"},
+    "frozen_acc": {"label":"Neve + graupel cumulati HD", "unit":"mm eq.", "group":"AROME HD", "scale":"snow_total"},
+    "wind10": {"label":"Vento a 10 m", "unit":"km/h", "group":"AROME HD", "scale":"wind"},
+    "gust10": {"label":"Raffiche a 10 m", "unit":"km/h", "group":"AROME HD", "scale":"gust"},
+    "gustmaxrun": {"label":"Raffica massima a 10 m", "unit":"km/h", "group":"AROME HD", "scale":"gust"},
+    "cloud_layers": {"label":"Nuvolosità", "unit":"%", "group":"AROME HD", "scale":"cloud_layers"},
+    "sim_ir": {"label":"Satellite infrarosso simulato HD", "unit":"°C", "group":"AROME HD", "scale":"ir"},
 }
 
 # Le soglie sono esplicite, non autoadattive tra i frame.
@@ -66,6 +59,8 @@ STOPS = {
    (120,(142,57,201)),(180,(95,46,161)),(250,(153,52,106)),
    (350,(222,187,204)),(500,(255,255,255))
  ],
+ "snow":[(0.1,(112,180,255)),(0.5,(73,136,224)),(1,(120,183,246)),(2,(190,220,255)),(5,(245,250,255)),(10,(255,255,255))],
+ "snow_total":[(0.1,(112,180,255)),(1,(73,136,224)),(2,(120,183,246)),(5,(190,220,255)),(10,(245,250,255)),(25,(255,255,255)),(50,(222,187,204)),(100,(175,130,220))],
  "ir":[(-85,(87,0,143)),(-70,(25,63,206)),(-55,(0,167,255)),(-40,(47,199,165)),(-25,(216,228,71)),(-10,(246,181,50)),(0,(235,99,45)),(10,(174,58,67)),(35,(86,91,102))]
 }
 PHASE_RGB={1:(30,170,231),2:(245,245,255),3:(235,120,42),4:(197,74,174)}
@@ -80,7 +75,7 @@ def _mask_grib_missing_values(values, missing_value):
 def unpack(blob, pack, lead, win):
     keep={
         "SP1":{"2t","2r","10u","10v","max_10efg","max_10nfg"},
-        "SP2":{"sp","CAPE_INS","lcc","mcc","hcc","tirf","tsnowp","tgrp"},
+        "SP2":{"CAPE_INS","lcc","mcc","hcc","tirf","tsnowp","tgrp"},
         "SP3":set()
     }
     values={}
@@ -90,10 +85,6 @@ def unpack(blob, pack, lead, win):
         while (gid:=codes_grib_new_from_file(f)) is not None:
             try:
                 name=str(codes_get(gid,"shortName"))
-                if pack=="SP2" and name=="unknown" and (
-                        int(codes_get(gid,"parameterCategory"))==16 and
-                        int(codes_get(gid,"parameterNumber"))==193):
-                    name="sim_refl"
                 if pack=="SP3" and name=="unknown" and (
                         int(codes_get(gid,"parameterCategory"))==5 and
                         int(codes_get(gid,"parameterNumber"))==7):
@@ -118,11 +109,22 @@ def unpack(blob, pack, lead, win):
                 grid=_mask_grib_missing_values(grid,codes_get(gid,"missingValue"))
                 values[name]=grid
             finally:codes_release(gid)
-    required=keep[pack]|({"sim_refl"} if pack=="SP2" else {"sim_ir"} if pack=="SP3" else set())
+    required=keep[pack]|({"sim_ir"} if pack=="SP3" else set())
     if set(values)!=required:raise RuntimeError(f"Incomplete {pack} H+{lead}: missing {required-set(values)}")
     return values
 
 def palette_image(value, key):
+    if key=="cloud_layers":
+        low,mid,high=(np.asarray(x,dtype=np.float32) for x in value)
+        valid=np.isfinite(low)&np.isfinite(mid)&np.isfinite(high)
+        rgba=np.zeros((*low.shape,4),dtype=np.uint8)
+        # RGB composition: low=red, mid=green, high=blue. This encodes
+        # cloud-layer presence, not a physical cloud-top altitude or total.
+        rgba[...,0]=np.clip(low,0,100)*2.55
+        rgba[...,1]=np.clip(mid,0,100)*2.55
+        rgba[...,2]=np.clip(high,0,100)*2.55
+        rgba[...,3]=np.where(valid,np.clip(np.maximum.reduce([low,mid,high])*2.1,0,210),0).astype(np.uint8)
+        return Image.fromarray(rgba,"RGBA")
     v=np.asarray(value,dtype=np.float32)
     valid=np.isfinite(v)
     if key=="phase":
@@ -141,7 +143,7 @@ def palette_image(value, key):
     rgba=np.empty((*v.shape,4),dtype=np.uint8)
     rgba[...,:3]=palette[idx]
     minimum={"heat":25,"wind":2,"gust":4,"cape":25,"cloud":10,
-       "reflectivity":5,"precip":.1,"precip_total":.1}.get(key,None)
+       "reflectivity":5,"precip":.1,"precip_total":.1,"snow":.1,"snow_total":.1}.get(key,None)
     if minimum is None:mask=valid
     else:mask=valid&(v>=minimum)
     rgba[...,3]=np.where(mask,210,0).astype(np.uint8)
@@ -159,6 +161,8 @@ class Renderer:
         self.bytes=0
 
     def write(self, name, value, lead):
+        if name not in PARAMETERS:
+            return
         target=self.root/name/f"h{lead:02d}.webp"
         target.parent.mkdir(parents=True,exist_ok=True)
         palette_image(value,PARAMETERS[name]["scale"]).save(target,"WEBP",quality=62,method=2,exact=True)
@@ -211,9 +215,9 @@ class Renderer:
             "t2m":temp,"tmaxrun":self.running_max,"tminrun":self.running_min,
             "windchill":wchill,"humidex":humidex,"td2m":dewpoint,"rh2m":sp1["2r"],
             "wind10":wind,"winddir10":winddir,"gust10":gust,"gustmaxrun":self.running_gust,
-            "cape":sp2["CAPE_INS"],"pressure_sfc":sp2["sp"]/100.0,"cloud_low":sp2["lcc"],
+            "cape":sp2["CAPE_INS"],"cloud_low":sp2["lcc"],
             "cloud_mid":sp2["mcc"],"cloud_high":sp2["hcc"],
-            "sim_refl":sp2["sim_refl"],"rain_acc":accum,
+            "cloud_layers":(sp2["lcc"],sp2["mcc"],sp2["hcc"]),"rain_acc":accum,
             "rain_liquid_acc":cum_rain,"rain_1h":pr,"snow_1h":ps,"graupel_1h":pg,
             "snow_acc":cum_snow,"graupel_acc":cum_graupel,
             "frozen_acc":cum_snow+cum_graupel,"precip_phase":phase,
@@ -222,7 +226,7 @@ class Renderer:
         if write:
             for name,array in products.items():
                 self.write(name,array,lead)
-        print(f"Products H+{lead:02d}: {len(products)} WebP; total output {self.bytes/1048576:.1f} MB",flush=True)
+        print(f"Products H+{lead:02d}: {len(PARAMETERS)} WebP; total output {self.bytes/1048576:.1f} MB",flush=True)
         return products
 
     def manifest(self):
