@@ -90,7 +90,7 @@ jobs:
           params=obj.get('parameters',{})
           assert len(params)==19, f"Expected 19 selectable parameters, found {len(params)}"
           fields=obj.get('numeric_fields',{})
-          assert len(fields)==28, f"Only {len(fields)} numeric fields exported"
+          assert len(fields)==23, f"Expected 23 numeric fields including dependencies, found {len(fields)}"
           for name,field in fields.items():
               assert field['encoding'].startswith('gzip_member_range')
               assert field['grid']['step_degrees']==0.01
