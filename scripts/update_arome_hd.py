@@ -23,7 +23,6 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from eccodes import codes_get, codes_get_values, codes_grib_new_from_file, codes_release
 from arome_parameters import Renderer, unpack, STOPS, PARAMETERS
 from arome_numeric import ENCODINGS as NUMERIC_ENCODINGS, NumericRunWriter
 
@@ -40,7 +39,6 @@ BOUNDING = {"west":-12.0, "east":16.0, "south":37.5, "north":47.5}
 # Dataset originale EURW1S100; si verifichino sempre i valori effettivi del GRIB.
 GRID_LON_0, GRID_LAT_0, GRID_RES = -12.0, 55.4, 0.01
 MAX_LEAD = 51  # massimo ufficiale; la corsa pubblicata può essere parziale
-FIELDS = ("tirf", "tsnowp", "tgrp")
 PALETTE = [
     (0.00,(0,0,0)), (0.10,(125,226,255)), (0.50,(45,153,238)),
     (1.00,(34,187,197)), (2.00,(50,183,101)), (5.00,(224,213,50)),
@@ -128,54 +126,6 @@ def crop_geometry():
         [round(GRID_LAT_0-(r1-.5)*GRID_RES,5),round(GRID_LON_0+(c0-.5)*GRID_RES,5)],
         [round(GRID_LAT_0-(r0-.5)*GRID_RES,5),round(GRID_LON_0+(c1-.5)*GRID_RES,5)]
     ]
-
-def decode_sp2(blob, lead, window):
-    fields={}
-    r0,r1,c0,c1=window
-    with tempfile.TemporaryFile(mode="w+b") as handle:
-        handle.write(blob);handle.seek(0)
-        while (gid:=codes_grib_new_from_file(handle)) is not None:
-            try:
-                name=str(codes_get(gid,"shortName"))
-                if name not in FIELDS:continue
-                if name in fields:raise RuntimeError(f"GRIB duplicato {name}")
-                unit=str(codes_get(gid,"units"))
-                step_type=str(codes_get(gid,"stepType"))
-                start,end=int(codes_get(gid,"startStep")),int(codes_get(gid,"endStep"))
-                nx,ny=int(codes_get(gid,"Ni")),int(codes_get(gid,"Nj"))
-                lon0=float(codes_get(gid,"longitudeOfFirstGridPointInDegrees"))
-                lat0=float(codes_get(gid,"latitudeOfFirstGridPointInDegrees"))
-                lon0=lon0-360 if lon0>180 else lon0
-                dx=float(codes_get(gid,"iDirectionIncrementInDegrees"))
-                dy=float(codes_get(gid,"jDirectionIncrementInDegrees"))
-                if not (abs(lon0-GRID_LON_0)<.001 and abs(lat0-GRID_LAT_0)<.001
-                        and abs(dx-GRID_RES)<.001 and abs(dy-GRID_RES)<.001
-                        and nx==2801 and ny==1791
-                        and not bool(codes_get(gid,"iScansNegatively"))
-                        and not bool(codes_get(gid,"jScansPositively"))
-                        and not bool(codes_get(gid,"jPointsAreConsecutive"))):
-                    raise RuntimeError(f"Geometria AROME inattesa: {name} {nx}x{ny} {lon0}/{lat0}")
-                if step_type!="accum" or start!=0 or end!=lead or unit!="kg m**-2":
-                    raise RuntimeError(f"Accumulazione GRIB non valida: {name} {unit} {start}/{end} {step_type}")
-                v=np.asarray(codes_get_values(gid),dtype=np.float32).reshape(ny,nx)
-                grid=v[r0:r1,c0:c1].copy()
-                # ecCodes nel rettangolo esterno restituisce il sentinella 9999, non NaN.
-                grid[(~np.isfinite(grid)) | (grid>=9998) | (grid<-0.01)]=np.nan
-                # L'area realmente simulata è trapezoidale dentro il GRIB rettangolare.
-                # Mantenere le celle non definite trasparenti senza inventare dati.
-                valid_fraction=float(np.isfinite(grid).mean())
-                if valid_fraction < .05:
-                    raise RuntimeError(f"AROME: dominio quasi interamente privo di dati {name}: {valid_fraction:.1%}")
-                if name=="tirf":
-                    print(f"Copertura valida {name} H+{lead}: {valid_fraction:.1%}",flush=True)
-                fields[name]=grid
-            finally:
-                codes_release(gid)
-    if set(fields)!=set(FIELDS):
-        raise RuntimeError(f"GRIB incompleto: trovati {sorted(fields)}")
-    arr=sum(fields.values())
-    # I GRIB originali sono cumulati dal ciclo: non presentare come mm/h.
-    return arr
 
 def rgba_from_mm(data):
     valid=np.isfinite(data)&(data>=.10)
@@ -345,20 +295,16 @@ def run():
     numeric=NumericRunWriter(numeric_dir,iso(cycle),shard_id)
     for lead in leads:
         blob=get_bytes(url_for(cycle,lead))
-        accumulated=decode_sp2(blob,lead,window)
         sp2=unpack(blob,"SP2",lead,window)
         sp1=unpack(get_bytes(url_for(cycle,lead,"SP1")),"SP1",lead,window)
         sp3=unpack(get_bytes(url_for(cycle,lead,"SP3")),"SP3",lead,window)
+        accumulated=sum(sp2[k] for k in ("tirf","tsnowp","tgrp"))
         products=renderer.frame(lead,sp1,sp2,sp3,previous_components)
         for key,array in products.items():
-            numeric.add(key,array,lead)
+            if key != "cloud_layers":
+                numeric.add(key,array,lead)
         previous_components=sp2
-        difference=accumulated-previous
-        good=np.isfinite(accumulated)&np.isfinite(previous)
-        negatives=int(np.count_nonzero((difference<-.1)&good))
-        if negatives>int(difference.size*.01):
-            raise RuntimeError(f"Accumulazioni non monotone al lead {lead}: {negatives} celle")
-        hourly=np.where(good,np.maximum(difference,0),np.nan)
+        hourly=products["rain_1h"]
         numeric.add("precip_1h",hourly,lead)
         filename=f"precip_h{lead:02d}.png"
         run_root=OUT/"runs"/run_id
@@ -372,7 +318,6 @@ def run():
             "image":f"data/arome/runs/{run_id}/{filename}",
             "max_mm":round(maximum,1)
         })
-        previous=accumulated
         print("Frame",lead,filename,"max",round(maximum,1),"size",(run_root/filename).stat().st_size,flush=True)
     chunk_tag=f"arome-numeric-{run_id}-{shard_id}"
     release_base=f"https://github.com/matteotidili/sardegna-meteolive-data/releases/download/{chunk_tag}"
