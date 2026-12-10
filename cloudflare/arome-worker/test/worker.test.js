@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker, { pathParts, rangeAllowed, satellitePathParts, satellitePackageKey, encodeSatellitePack,
-  decodeSatellitePack, satellitePackSourceUrl, captureSatelliteFrames } from "../src/index.js";
+  decodeSatellitePack, satellitePackSourceUrl, satelliteDetailPathParts, satelliteDetailSourceUrl,
+  captureSatelliteFrames } from "../src/index.js";
 
 const tag = "arome-numeric-20261202T06Z";
 const pack = "arome-t2m-20261202T06Z.pack";
@@ -109,6 +110,8 @@ test("satellite archive route extracts byte-identical JPEG and transparent PNG f
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("Content-Type"), mime);
     assert.equal(response.headers.get("Access-Control-Allow-Origin"), "https://matteotidili.github.io");
+    assert.equal(response.headers.get("X-Satellite-Cache"), "HIT");
+    assert.equal(response.headers.get("X-Satellite-Source"), "kv");
     assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], [...bytes]);
   }
 
@@ -121,14 +124,54 @@ test("satellite archive route extracts byte-identical JPEG and transparent PNG f
     assert.equal(retiredResponse.status, 404);
   }
 
+  const originalFetch = globalThis.fetch;
+  let upstreamRequested = false;
+  globalThis.fetch = async (input) => {
+    upstreamRequested = true;
+    const url = new URL(String(input));
+    assert.equal(url.hostname, "view.eumetsat.int");
+    assert.equal(url.searchParams.get("request"), "GetMap");
+    return new Response(png, { headers: { "Content-Type": "image/png" } });
+  };
   const missingEnv = { SATELLITE_FRAMES: { get: async () => null } };
   const missingRequest = new Request(`https://worker.test/satellite-frame/rdt/sardegna/${time}.png`, {
     headers: { Origin: "https://matteotidili.github.io" },
   });
-  const missing = await worker.fetch(missingRequest, missingEnv);
-  assert.equal(missing.status, 302);
-  assert.equal(missing.headers.get("Access-Control-Allow-Origin"), "https://matteotidili.github.io");
-  assert.match(missing.headers.get("Location"), /msg_fes\/rdt\/ows/);
+  try {
+    const missing = await worker.fetch(missingRequest, missingEnv);
+    assert.equal(missing.status, 200);
+    assert.equal(upstreamRequested, true);
+    assert.equal(missing.headers.get("Access-Control-Allow-Origin"), "https://matteotidili.github.io");
+    assert.equal(missing.headers.get("Location"), null);
+    assert.equal(missing.headers.get("X-Satellite-Cache"), "MISS");
+    assert.equal(missing.headers.get("X-Satellite-Source"), "eumetsat-fallback");
+    assert.deepEqual([...new Uint8Array(await missing.arrayBuffer())], [...png]);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("satellite status reports archive coverage and quota usage without exposing secrets", async () => {
+  const frames = new Map([
+    ["sat/v2/sardegna/20261210T0800Z.smpk", { metadata: { bytes: 100, products: ["vis06@20261210T0800Z", "ir105@20261210T0800Z"] } }],
+    ["sat/v2/overview/20261210T0800Z.smpk", { metadata: { bytes: 150, products: ["rdt@20261210T0800Z"] } }],
+    ["sat/v2/usage/20261210", { metadata: { day: "20261210", packageWrites: 2, counterWrites: 1, legacyTtlWrites: 0 } }],
+  ]);
+  const env = { SATELLITE_FRAMES: {
+    list: async ({ prefix }) => ({ list_complete: true, keys: [...frames.entries()]
+      .filter(([name]) => name.startsWith(prefix)).map(([name, value]) => ({ name, metadata: value.metadata })) }),
+  } };
+  const result = await worker.fetch(new Request("https://worker.test/satellite-status", {
+    headers: { Origin: "https://matteotidili.github.io" },
+  }), env);
+  assert.equal(result.status, 200);
+  const body = await result.json();
+  assert.equal(body.packages, 2);
+  assert.equal(body.storageBytesEstimate, 250);
+  assert.equal(body.framesByRegion.sardegna, 1);
+  assert.equal(body.productsByRegion.sardegna.vis06, 1);
+  assert.equal(body.dailyWrites.estimate, 3);
+  assert.equal(body.dailyWrites.freeLimit, 1000);
+  assert.equal(body.latestFrameAt, "2026-12-10T08:00:00Z");
+  assert.equal(JSON.stringify(body).includes("CLOUDFLARE_API_TOKEN"), false);
 });
 
 test("six retained satellite products resolve to their WMS source and native output format", () => {
@@ -147,6 +190,53 @@ test("six retained satellite products resolve to their WMS source and native out
   for (const product of ["cloudphase", "snowfog", "h40b", "li"]) {
     assert.throws(() => satellitePackSourceUrl(product, "sardegna", "20261205T1620Z"), /Unknown satellite product/);
   }
+});
+
+test("detail image proxy accepts bounded native-resolution requests and blocks arbitrary WMS paths", async () => {
+  const projectX = (lon) => 6378137 * lon * Math.PI / 180;
+  const projectY = (lat) => 6378137 * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
+  const bbox = [projectX(8), projectY(39), projectX(10), projectY(41)].join(",");
+  const time = "20261210T0800Z";
+  const url = new URL(`https://worker.test/satellite-detail/geocolour/${time}.png`);
+  url.searchParams.set("bbox", bbox);
+  url.searchParams.set("width", "2048");
+  url.searchParams.set("height", "2355");
+  const resource = satelliteDetailPathParts(url, Date.parse("2026-12-10T09:00:00Z"));
+  assert.deepEqual(resource, { product: "geocolour", compactTime: time, width: 2048, height: 2355, bbox });
+  const source = new URL(satelliteDetailSourceUrl(resource));
+  assert.equal(source.hostname, "view.eumetsat.int");
+  assert.equal(source.searchParams.get("layers"), "mtg_fd:rgb_geocolour");
+  assert.equal(source.searchParams.get("bbox"), bbox);
+  assert.equal(source.searchParams.get("width"), "2048");
+  assert.equal(source.searchParams.get("height"), "2355");
+
+  const outside = new URL(url);
+  outside.searchParams.set("bbox", "999999999,0,1000000000,1");
+  assert.equal(satelliteDetailPathParts(outside, Date.parse("2026-12-10T09:00:00Z")), null);
+  const tooLarge = new URL(url);
+  tooLarge.searchParams.set("height", "9000");
+  assert.equal(satelliteDetailPathParts(tooLarge, Date.parse("2026-12-10T09:00:00Z")), null);
+
+  const originalFetch = globalThis.fetch;
+  let upstreamCalls = 0;
+  globalThis.fetch = async (input) => {
+    upstreamCalls++;
+    assert.equal(new URL(String(input)).hostname, "view.eumetsat.int");
+    return new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), {
+      headers: { "Content-Type": "image/png" },
+    });
+  };
+  try {
+    const response = await worker.fetch(new Request(url, { headers: { Origin: "https://matteotidili.github.io" } }));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("Location"), null);
+    assert.equal(response.headers.get("X-Satellite-Source"), "eumetsat-detail");
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), "https://matteotidili.github.io");
+    assert.equal(upstreamCalls, 1);
+    const rejected = await worker.fetch(new Request(outside, { headers: { Origin: "https://matteotidili.github.io" } }));
+    assert.equal(rejected.status, 400);
+    assert.equal(upstreamCalls, 1);
+  } finally { globalThis.fetch = originalFetch; }
 });
 
 test("satellite capture archives only the six retained products with one KV write per region and time", async () => {
