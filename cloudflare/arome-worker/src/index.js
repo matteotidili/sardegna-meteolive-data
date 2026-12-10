@@ -115,12 +115,12 @@ const SATELLITE_CAPTURE_WRITE_LIMIT = SATELLITE_DAILY_WRITE_BUDGET - SATELLITE_C
 const SATELLITE_RETENTION_TTL_SECONDS = 4 * 60 * 60;
 const SATELLITE_CRON_INTERVAL_MS = 5 * 60 * 1000;
 const SATELLITE_FORMATS = {
-  "ir105": { layer: "mtg_fd:ir105_hrfi", endpoint: "mtg_fd/ir105_hrfi", format: "image/jpeg", transparent: false, style: "" },
-  "vis06": { layer: "mtg_fd:vis06_hrfi", endpoint: "mtg_fd/vis06_hrfi", format: "image/jpeg", transparent: false, style: "" },
-  "sandwich": { layer: "mtg_fd:ir105_hrfi", endpoint: "wms", format: "image/png", transparent: true, style: "mtg_fd_ir105_hrfi_style_02" },
-  "rdt": { layer: "msg_fes:rdt", endpoint: "msg_fes/rdt", format: "image/png", transparent: true, style: "" },
-  "geocolour": { layer: "mtg_fd:rgb_geocolour", endpoint: "mtg_fd/rgb_geocolour", format: "image/png", transparent: false, style: "" },
-  "cloudtype": { layer: "mtg_fd:rgb_cloudtype", endpoint: "mtg_fd/rgb_cloudtype", format: "image/png", transparent: true, style: "" },
+  "ir105": { layer: "mtg_fd:ir105_hrfi", endpoint: "mtg_fd/ir105_hrfi", label: "MTG Infrarosso HD", attribution: "© EUMETSAT · MTG FCI HRFI IR10.5 µm", format: "image/jpeg", step_minutes: 10, daytime_only: false, transparent: false, style: "" },
+  "vis06": { layer: "mtg_fd:vis06_hrfi", endpoint: "mtg_fd/vis06_hrfi", label: "MTG Visibile HD", attribution: "© EUMETSAT · MTG FCI HRFI VIS0.6 µm", format: "image/jpeg", step_minutes: 10, daytime_only: true, transparent: false, style: "" },
+  "sandwich": { layer: "mtg_fd:ir105_hrfi", endpoint: "wms", label: "MTG Sandwich · VIS 0,6 µm + IR 10,5 µm", attribution: "© EUMETSAT · MTG FCI HRFI VIS0.6 µm + IR10.5 µm", format: "image/png", step_minutes: 10, daytime_only: false, transparent: true, style: "mtg_fd_ir105_hrfi_style_02", visibleLayer: "mtg_fd:vis06_hrfi" },
+  "rdt": { layer: "msg_fes:rdt", endpoint: "msg_fes/rdt", label: "RDT · Celle temporalesche", attribution: "© EUMETSAT / NWC SAF · Rapidly Developing Thunderstorms", format: "image/png", step_minutes: 15, daytime_only: false, transparent: true, style: "" },
+  "geocolour": { layer: "mtg_fd:rgb_geocolour", endpoint: "mtg_fd/rgb_geocolour", label: "MTG GeoColour RGB", attribution: "© EUMETSAT · MTG FCI GeoColour RGB", format: "image/png", step_minutes: 10, daytime_only: false, transparent: false, style: "" },
+  "cloudtype": { layer: "mtg_fd:rgb_cloudtype", endpoint: "mtg_fd/rgb_cloudtype", label: "MTG Cloud Type RGB", attribution: "© EUMETSAT · MTG FCI Cloud Type RGB", format: "image/png", step_minutes: 10, daytime_only: true, transparent: true, style: "" },
 };
 const SATELLITE_LAYERS = {
   "ir105": { endpoint: "ir105_hrfi", layer: "mtg_fd:ir105_hrfi", style: "" },
@@ -710,6 +710,64 @@ async function satelliteStatusResponse(env, origin) {
   });
 }
 
+async function satelliteManifestResponse(env, origin) {
+  try {
+    const cache = globalThis.caches?.default;
+    const cacheKey = new Request("https://sardegna-meteolive-arome.matteotidili.workers.dev/__internal/satellite-manifest-v1");
+    if (cache) {
+      const cached = await cache.match(cacheKey);
+      if (cached) return response(200, await cached.text(), origin, {
+        "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=30",
+        "X-Satellite-Manifest-Source": "edge-cache",
+      });
+    }
+    const listing = await listSatelliteKeys(env.SATELLITE_FRAMES, SATELLITE_PACK_PREFIX);
+    const cutoff = Date.now() - 3 * 60 * 60 * 1000;
+    const framesByRegion = { overview: new Map(), sardegna: new Map() };
+    for (const entry of listing.entries) {
+      const match = entry.name.match(/^sat\/v2\/(overview|sardegna)\/(20\d{6}T\d{4}Z)\.smpk$/);
+      if (!match) continue;
+      const [, region, stamp] = match;
+      const at = Date.parse(satelliteIso(stamp));
+      if (!Number.isFinite(at) || at < cutoff || at > Date.now()) continue;
+      for (const record of entry.metadata?.products ?? []) {
+        const [product, recordStamp] = String(record).split("@");
+        if (recordStamp !== stamp || !SATELLITE_FORMATS[product]) continue;
+        const times = framesByRegion[region].get(product) ?? new Set();
+        times.add(stamp);
+        framesByRegion[region].set(product, times);
+      }
+    }
+    const overviewBounds = SATELLITE_REGIONS.overview.bounds;
+    const products = Object.entries(SATELLITE_FORMATS).map(([product, definition]) => {
+      const overview = framesByRegion.overview.get(product) ?? new Set();
+      const sardegna = framesByRegion.sardegna.get(product) ?? new Set();
+      const stamps = [...overview].filter((stamp) => sardegna.has(stamp)).sort();
+      const frames = stamps.map(satelliteIso);
+      const wms_url = `https://view.eumetsat.int/geoserver${definition.endpoint === "wms" ? "/wms" : `/${definition.endpoint}/ows`}`;
+      return {
+        product, label: definition.label, layer: definition.layer, attribution: definition.attribution,
+        format: definition.format, step_minutes: definition.step_minutes, wms_url,
+        bounds: overviewBounds, frames, latest: frames.at(-1) ?? null, daytime_only: definition.daytime_only,
+        ...(definition.visibleLayer ? { sandwich_visible: {
+          wms_url: "https://view.eumetsat.int/geoserver/wms", layer: definition.visibleLayer, format: "image/jpeg",
+        } } : {}),
+      };
+    });
+    const body = JSON.stringify({ generatedAt: new Date().toISOString(), archiveWindowHours: 3,
+      source: "sat/v2", regions: Object.keys(SATELLITE_REGIONS), listOperations: listing.requests, products });
+    const result = response(200, body, origin, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=30",
+      "X-Satellite-Manifest-Source": "kv-metadata" });
+    if (cache) await cache.put(cacheKey, result.clone()).catch(() => {});
+    return result;
+  } catch (error) {
+    console.error("Satellite manifest read failed:", error?.message ?? String(error));
+    return response(503, JSON.stringify({ error: "Satellite archive manifest unavailable" }), origin, {
+      "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store",
+    });
+  }
+}
+
 async function satelliteDetailResponse(request, resource, origin) {
   try {
     const upstream = await fetch(satelliteDetailSourceUrl(resource), {
@@ -760,6 +818,10 @@ export default {
     if (origin && origin !== ORIGIN) return response(403, "Origin not allowed", origin);
     if (!["GET", "HEAD"].includes(request.method)) return response(405, "Method not allowed", origin, { Allow: "GET, HEAD, OPTIONS" });
     const url = new URL(request.url);
+    if (url.pathname === "/satellite-manifest") {
+      if (!env.SATELLITE_FRAMES) return response(503, "Satellite archive unavailable", origin, { "Cache-Control": "no-store" });
+      return satelliteManifestResponse(env, origin);
+    }
     if (url.pathname === "/satellite-status") {
       if (!env.SATELLITE_FRAMES) return response(503, "Satellite archive unavailable", origin, { "Cache-Control": "no-store" });
       try { return await satelliteStatusResponse(env, origin); }
@@ -794,4 +856,4 @@ export default {
 
 export { pathParts, rangeAllowed, satellitePathParts, satelliteLayerTimes, satelliteSourceUrl,
   satellitePackSourceUrl, satellitePackageKey, satelliteDetailPathParts, satelliteDetailSourceUrl,
-  encodeSatellitePack, decodeSatellitePack, captureSatelliteFrames };
+  encodeSatellitePack, decodeSatellitePack, captureSatelliteFrames, satelliteManifestResponse };

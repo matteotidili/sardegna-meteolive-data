@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker, { pathParts, rangeAllowed, satellitePathParts, satellitePackageKey, encodeSatellitePack,
   decodeSatellitePack, satellitePackSourceUrl, satelliteDetailPathParts, satelliteDetailSourceUrl,
-  captureSatelliteFrames } from "../src/index.js";
+  captureSatelliteFrames, satelliteManifestResponse } from "../src/index.js";
 
 const tag = "arome-numeric-20261202T06Z";
 const pack = "arome-t2m-20261202T06Z.pack";
@@ -172,6 +172,40 @@ test("satellite status reports archive coverage and quota usage without exposing
   assert.equal(body.dailyWrites.freeLimit, 1000);
   assert.equal(body.latestFrameAt, "2026-12-10T08:00:00Z");
   assert.equal(JSON.stringify(body).includes("CLOUDFLARE_API_TOKEN"), false);
+});
+
+test("satellite manifest is generated from archived KV metadata without source requests or KV writes", async () => {
+  const stamp = new Date(Math.floor((Date.now() - 10 * 60_000) / 600_000) * 600_000)
+    .toISOString().slice(0, 16).replace(/[-:]/g, "") + "Z";
+  const products = ["ir105", "vis06", "sandwich", "rdt", "geocolour", "cloudtype"];
+  const keys = ["overview", "sardegna"].map((region) => ({
+    name: `sat/v2/${region}/${stamp}.smpk`,
+    metadata: { products: products.map((product) => `${product}@${stamp}`) },
+  }));
+  const calls = [];
+  const kv = {
+    async list(options) { calls.push(options); return { keys, list_complete: true }; },
+    async put() { assert.fail("manifest must not write KV"); },
+    async get() { assert.fail("manifest must use listing metadata only"); },
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => assert.fail("manifest must not request EUMETSAT");
+  try {
+    const response = await worker.fetch(new Request("https://worker.test/satellite-manifest", {
+      headers: { Origin: "https://matteotidili.github.io" },
+    }), { SATELLITE_FRAMES: kv });
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("X-Satellite-Manifest-Source"), "kv-metadata");
+    assert.equal(calls.length, 1);
+    assert.deepEqual(body.products.map((item) => item.product), products);
+    for (const product of body.products) {
+      assert.deepEqual(product.frames, [stamp.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})Z$/, "$1-$2-$3T$4:$5:00Z")]);
+    }
+    assert.equal(body.products.find((item) => item.product === "sandwich").sandwich_visible.layer, "mtg_fd:vis06_hrfi");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("six retained satellite products resolve to their WMS source and native output format", () => {
