@@ -14,6 +14,8 @@ Le risposte dei frame includono `X-Satellite-Cache` (`HIT`/`MISS`) e `X-Satellit
 
 L’endpoint di sola lettura `/satellite-status` restituisce conteggi dei pacchetti per area, prodotti nei metadati, estremi temporali, byte stimati dallo storage e contatore giornaliero. Usa due richieste di listing e una lettura KV soltanto se i metadati del contatore non sono disponibili; non scrive chiavi. Le esecuzioni Cron producono inoltre una riga di log JSON con timestamp pianificato, frame acquisiti, scritture stimate, byte e subrequest oppure l’errore.
 
+Il frontend usa `GET /satellite-manifest` per leggere la timeline dai metadati KV, con una sola operazione di listing al cache miss; la risposta è riutilizzata per 30 secondi tramite la cache edge del Worker e in memoria nel client. Il manifest include solo timestamp archiviati in entrambe le aree e nell’ultima finestra di tre ore. L’apertura dei prodotti non interroga il catalogo GetCapabilities di EUMETSAT; i ritagli ad alta definizione passano dal proxy limitato `/satellite-detail`.
+
 ## Deploy senza servizi a pagamento
 
 Il worker usa solo Workers Free e `workers.dev`: nessun dominio, R2, D1 o servizio con costo viene configurato. Per il deploy continuo, nel repository dati servono:
@@ -42,7 +44,7 @@ curl -i -H 'Origin: https://matteotidili.github.io' -H 'Range: bytes=0-127' \
 
 La risposta deve essere `206` con `Content-Range`, `Accept-Ranges`, `Content-Length` e `Access-Control-Allow-Origin: https://matteotidili.github.io`. Se l'upstream ignora Range, il Worker interrompe la risposta e non finge un `206`.
 
-Per il satellite, verificare `GET /satellite-status` e chiamare un timestamp recente con `Origin: https://matteotidili.github.io`. `X-Satellite-Source: kv` conferma che il frame era archiviato; `eumetsat-fallback` segnala che l’origine è stata interrogata in quella richiesta. Un HTTP 200 da solo non prova un hit.
+Per il satellite, verificare `GET /satellite-status`, `GET /satellite-manifest` e chiamare un timestamp recente con `Origin: https://matteotidili.github.io`. `X-Satellite-Source: kv` conferma che il frame era archiviato; `eumetsat-fallback` segnala che l’origine è stata interrogata in quella richiesta. `X-Satellite-Manifest-Source` distingue `kv-metadata` da `edge-cache`. Un HTTP 200 da solo non prova un hit.
 
 ## Limite operativo
 
