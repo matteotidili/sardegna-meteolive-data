@@ -25,8 +25,8 @@ class AromeExtendedTests(unittest.TestCase):
         self.assertEqual([x for x, _ in STOPS["temp"]], [-15,-10,-7,-5,-3,-1,0,2,4,6,8,10,15,18,20,25,30,35,37,40,42.5,45,48,50])
         # La precipitazione oraria usa classi discrete LaMMA, distinta
         # dalla scala continua fissa del cumulato dall'inizio della corsa.
-        self.assertEqual(PALETTE[0][0:2], (0, 0.4))
-        self.assertEqual(PALETTE[-1][0:2], (300, 350))
+        self.assertEqual(tuple(PALETTE[0][0:2]), (0, 0.4))
+        self.assertEqual(tuple(PALETTE[-1][0:2]), (300, 350))
         self.assertEqual(PARAMETERS["rain_1h"]["scale"], "precip_lamma_1h")
         self.assertEqual(PARAMETERS["rain_acc"]["scale"], "precip_total")
 
