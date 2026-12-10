@@ -15,6 +15,7 @@ on:
     paths:
       # Palette o etichette aggiornate: rigenera i raster AROME con soglie e colori del manifest.
       - 'scripts/arome_parameters.py'
+      - 'scripts/arome_palette_config.json'
       - 'scripts/update_arome_hd.py'
       - 'scripts/arome_numeric_release.py'
       - 'scripts/update_arome_wind_vectors.py'
@@ -67,6 +68,8 @@ jobs:
           p=Path('data/arome/forecast.json')
           obj=json.loads(p.read_text(encoding='utf-8'))
           assert obj['model']=='AROME-France HD'
+          palette=json.loads(Path('scripts/arome_palette_config.json').read_text(encoding='utf-8'))
+          assert obj['palette_version']==palette['palette_version']
           leads=[int(frame['lead_hours']) for frame in obj['frames']]
           assert leads and leads==list(range(1,max(leads)+1))
           assert max(leads)<=51
