@@ -88,7 +88,7 @@ jobs:
               with Image.open(path) as im:
                   assert im.mode=='RGBA' and im.size[0]>=2700 and im.size[1]>=990
           params=obj.get('parameters',{})
-          assert len(params)>=20, f"Only {len(params)} parameters exported"
+          assert len(params)==19, f"Expected 19 selectable parameters, found {len(params)}"
           fields=obj.get('numeric_fields',{})
           assert len(fields)==28, f"Only {len(fields)} numeric fields exported"
           for name,field in fields.items():

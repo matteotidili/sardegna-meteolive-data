@@ -16,10 +16,13 @@ from update_arome_hd import PALETTE
 
 class AromeExtendedTests(unittest.TestCase):
     def test_full_surface_catalog(self):
-        for key in ("pressure_sfc", "winddir10", "rain_liquid_acc", "rain_1h", "snow_1h", "graupel_1h"):
-            self.assertIn(key, PARAMETERS)
-        self.assertEqual(len(PARAMETERS), 27)
+        expected = ("t2m", "tminrun", "tmaxrun", "windchill", "humidex", "td2m", "rh2m", "cape", "rain_1h", "precip_phase", "rain_acc", "snow_1h", "snow_acc", "frozen_acc", "wind10", "gust10", "gustmaxrun", "cloud_layers", "sim_ir")
+        self.assertEqual(tuple(PARAMETERS), expected)
+        self.assertNotIn("pressure_sfc", PARAMETERS)
+        self.assertNotIn("winddir10", PARAMETERS)
+        self.assertNotIn("sim_refl", PARAMETERS)
         self.assertEqual(STOPS["precip_total"][-1][0], 500)
+        self.assertEqual([x for x, _ in STOPS["temp"]], [-15,-10,-7,-5,-3,-1,0,2,4,6,8,10,15,18,20,25,30,35,37,40,42.5,45,48,50])
         self.assertEqual(PALETTE[-1][0], 80)
         # PNG orario e prodotti cumulati hanno scale distinte
         self.assertEqual([x for x, _ in PALETTE if x > 0], [x for x, _ in STOPS["precip"]])
@@ -28,15 +31,15 @@ class AromeExtendedTests(unittest.TestCase):
         a = np.full((2, 3), 1.0, dtype=np.float32)
         sp1 = {"2t": a*293.15, "2r": a*70, "10u": a*4, "10v": a*0,
                "max_10efg": a*6, "max_10nfg": a*3}
-        sp2 = {"sp": a*100000, "CAPE_INS": a*500,
+        sp2 = {"CAPE_INS": a*500,
                "lcc": a*20, "mcc": a*40, "hcc": a*60,
                "tirf": a*3, "tsnowp": a*1, "tgrp": a*0.5,
-               "sim_refl": a*30}
+               }
         sp3 = {"sim_ir": a*250}
         with tempfile.TemporaryDirectory() as tmp:
             renderer = Renderer(tmp)
             renderer.frame(1, sp1, sp2, sp3, None)
-            self.assertEqual(renderer.frames, 27)
+            self.assertEqual(renderer.frames, 19)
             self.assertEqual(set(renderer.manifest()), set(PARAMETERS))
             for key in PARAMETERS:
                 path = Path(tmp) / "products" / key / "h01.webp"
@@ -44,8 +47,16 @@ class AromeExtendedTests(unittest.TestCase):
                 with Image.open(path) as image:
                     self.assertEqual(image.size, (3, 2))
                     self.assertEqual(image.mode, "RGBA")
-                    if key in ("pressure_sfc", "rain_liquid_acc", "rain_1h"):
+                    if key in ("rain_acc", "rain_1h"):
                         self.assertGreater(image.getpixel((1, 0))[3], 0, key)
+
+    def test_cloud_layer_rgb_composite_and_distinct_snow_palette(self):
+        image = palette_image((np.array([[100]], dtype=np.float32), np.array([[0]], dtype=np.float32), np.array([[0]], dtype=np.float32)), "cloud_layers")
+        r, g, b, alpha = image.getpixel((0, 0))
+        self.assertGreater(r, 0)
+        self.assertEqual((g, b), (0, 0))
+        self.assertGreater(alpha, 0)
+        self.assertNotEqual(STOPS["snow"], STOPS["precip"])
 
     def test_grib_missing_mask_preserves_pressure_in_pascals(self):
         values = np.array([[98066.2, 9999.0, np.nan]], dtype=np.float32)
