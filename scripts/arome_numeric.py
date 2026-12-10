@@ -34,23 +34,17 @@ ENCODINGS: dict[str, dict[str, Any]] = {
     "gust10": {"dtype": "<u2", "scale": 0.01, "offset": 0.0, "missing": MISSING_U16},
     "gustmaxrun": {"dtype": "<u2", "scale": 0.01, "offset": 0.0, "missing": MISSING_U16},
     "cape": {"dtype": "<u2", "scale": 0.1, "offset": 0.0, "missing": MISSING_U16},
-    "pressure_sfc": {"dtype": "<u2", "scale": 0.02, "offset": 0.0, "missing": MISSING_U16},
+    "cloud_total": {"dtype": "<u2", "scale": 0.01, "offset": 0.0, "missing": MISSING_U16},
     "cloud_low": {"dtype": "<u2", "scale": 0.01, "offset": 0.0, "missing": MISSING_U16},
     "cloud_mid": {"dtype": "<u2", "scale": 0.01, "offset": 0.0, "missing": MISSING_U16},
     "cloud_high": {"dtype": "<u2", "scale": 0.01, "offset": 0.0, "missing": MISSING_U16},
-    "sim_refl": {"dtype": "<u2", "scale": 0.01, "offset": -100.0, "missing": MISSING_U16},
     "rain_acc": {"dtype": "<u2", "scale": 0.1, "offset": 0.0, "missing": MISSING_U16},
-    "rain_liquid_acc": {"dtype": "<u2", "scale": 0.1, "offset": 0.0, "missing": MISSING_U16},
-    "rain_1h": {"dtype": "<u2", "scale": 0.01, "offset": 0.0, "missing": MISSING_U16},
+    "rain_1h": {"dtype": "<u2", "scale": 0.1, "offset": 0.0, "missing": MISSING_U16},
     "snow_1h": {"dtype": "<u2", "scale": 0.01, "offset": 0.0, "missing": MISSING_U16},
-    "graupel_1h": {"dtype": "<u2", "scale": 0.01, "offset": 0.0, "missing": MISSING_U16},
     "snow_acc": {"dtype": "<u2", "scale": 0.1, "offset": 0.0, "missing": MISSING_U16},
-    "graupel_acc": {"dtype": "<u2", "scale": 0.1, "offset": 0.0, "missing": MISSING_U16},
     "frozen_acc": {"dtype": "<u2", "scale": 0.1, "offset": 0.0, "missing": MISSING_U16},
     "precip_phase": {"dtype": "u1", "scale": 1.0, "offset": 0.0, "missing": MISSING_U8},
     "sim_ir": {"dtype": "<u2", "scale": 0.01, "offset": -100.0, "missing": MISSING_U16},
-    # This is the displayed total (liquid + snow + graupel) for the previous hour.
-    "precip_1h": {"dtype": "<u2", "scale": 0.1, "offset": 0.0, "missing": MISSING_U16},
 }
 
 
