@@ -41,14 +41,10 @@ STOPS = {
  "heat":[(24,(65,180,119)),(28,(213,207,57)),(32,(245,162,42)),(36,(237,106,36)),(42,(207,43,52)),(50,(140,29,85)),(55,(96,28,112))],
  "humidity":[(0,(166,78,56)),(20,(216,142,57)),(40,(232,207,103)),(60,(145,200,152)),(80,(73,169,192)),(100,(63,108,203))],
  "wind":[(0,(44,118,201)),(10,(41,169,214)),(20,(57,191,147)),(30,(134,198,72)),(40,(212,216,59)),(50,(241,190,49)),(65,(245,140,45)),(80,(233,86,49)),(100,(200,47,80)),(120,(133,37,105))],
- "winddir":[(0,(226,58,67)),(90,(247,206,66)),(180,(55,184,127)),(270,(68,129,232)),(360,(226,58,67))],
- "pressure_sfc":[(650,(53,25,117)),(800,(47,67,177)),(900,(45,137,218)),(960,(63,190,191)),(990,(121,207,133)),(1010,(227,220,76)),(1030,(240,142,54)),(1050,(190,48,70))],
  # Raffiche: maggiore separazione cromatica nel range operativo 60–140 km/h.
  "gust":[(0,(44,118,201)),(20,(41,169,214)),(40,(57,191,147)),(60,(212,216,59)),(80,(245,140,45)),(100,(233,86,49)),(120,(200,47,80)),(140,(133,37,105))],
  # CAPE: scala descrittiva dei valori, non una classificazione di severità.
  "cape":[(0,(44,103,190)),(100,(39,177,218)),(250,(47,190,155)),(500,(103,199,92)),(1000,(218,215,58)),(1500,(245,153,46)),(2500,(224,62,54)),(4000,(130,34,134))],
- "cloud":[(0,(117,131,149)),(20,(85,154,205)),(50,(60,128,196)),(75,(177,177,214)),(100,(247,247,255))],
- "reflectivity":[(0,(69,112,185)),(10,(38,176,202)),(20,(59,199,104)),(35,(226,218,49)),(45,(240,131,42)),(55,(218,55,74)),(70,(154,45,185))],
  "precip":[(0.1,(125,226,255)),(0.5,(45,153,238)),(1,(34,187,197)),(2,(50,183,101)),(5,(224,213,50)),(10,(242,145,43)),(20,(224,61,52)),(40,(180,42,160)),(80,(255,132,232))],
  # Solo gli accumuli totali H+1..H+51: non comprimere >80 mm in un unico colore.
  # Progressione fino a 500 mm, soglie esplicite e costanti per confrontare i frame.
@@ -74,7 +70,7 @@ def _mask_grib_missing_values(values, missing_value):
 
 def unpack(blob, pack, lead, win):
     keep={
-        "SP1":{"2t","2r","10u","10v","max_10efg","max_10nfg"},
+        "SP1":{"2t","2r","10u","10v","max_10efg","max_10nfg","cloud_total"},
         "SP2":{"CAPE_INS","lcc","mcc","hcc","tirf","tsnowp","tgrp"},
         "SP3":set()
     }
@@ -85,6 +81,11 @@ def unpack(blob, pack, lead, win):
         while (gid:=codes_grib_new_from_file(f)) is not None:
             try:
                 name=str(codes_get(gid,"shortName"))
+                if (name=="unknown" and pack=="SP1" and
+                        int(codes_get(gid,"discipline"))==0 and
+                        int(codes_get(gid,"parameterCategory"))==6 and
+                        int(codes_get(gid,"parameterNumber"))==1):
+                    name="cloud_total"
                 if pack=="SP3" and name=="unknown" and (
                         int(codes_get(gid,"parameterCategory"))==5 and
                         int(codes_get(gid,"parameterNumber"))==7):
@@ -142,8 +143,8 @@ def palette_image(value, key):
     idx=np.clip(((normalized-xs[0])*(2047/(xs[-1]-xs[0]))).astype(np.int32),0,2047)
     rgba=np.empty((*v.shape,4),dtype=np.uint8)
     rgba[...,:3]=palette[idx]
-    minimum={"heat":25,"wind":2,"gust":4,"cape":25,"cloud":10,
-       "reflectivity":5,"precip":.1,"precip_total":.1,"snow":.1,"snow_total":.1}.get(key,None)
+    minimum={"heat":25,"wind":2,"gust":4,"cape":25,
+       "precip":.1,"precip_total":.1,"snow":.1,"snow_total":.1}.get(key,None)
     if minimum is None:mask=valid
     else:mask=valid&(v>=minimum)
     rgba[...,3]=np.where(mask,210,0).astype(np.uint8)
@@ -170,7 +171,7 @@ class Renderer:
         self.frames+=1
 
     def frame(self,lead,sp1,sp2,sp3,previous_sp2,write=True):
-        required={"2t","2r","10u","10v","max_10efg","max_10nfg"}
+        required={"2t","2r","10u","10v","max_10efg","max_10nfg","cloud_total"}
         if set(sp1)!=required:raise RuntimeError("SP1 incomplete")
         temp=sp1["2t"]-273.15
         rh=np.clip(sp1["2r"],1,100)
@@ -215,7 +216,7 @@ class Renderer:
             "t2m":temp,"tmaxrun":self.running_max,"tminrun":self.running_min,
             "windchill":wchill,"humidex":humidex,"td2m":dewpoint,"rh2m":sp1["2r"],
             "wind10":wind,"winddir10":winddir,"gust10":gust,"gustmaxrun":self.running_gust,
-            "cape":sp2["CAPE_INS"],"cloud_low":sp2["lcc"],
+            "cape":sp2["CAPE_INS"],"cloud_total":sp1["cloud_total"],"cloud_low":sp2["lcc"],
             "cloud_mid":sp2["mcc"],"cloud_high":sp2["hcc"],
             "cloud_layers":(sp2["lcc"],sp2["mcc"],sp2["hcc"]),"rain_acc":accum,
             "rain_liquid_acc":cum_rain,"rain_1h":total,"snow_1h":ps,"graupel_1h":pg,
