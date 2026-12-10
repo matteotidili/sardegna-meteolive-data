@@ -301,7 +301,7 @@ def run():
         accumulated=sum(sp2[k] for k in ("tirf","tsnowp","tgrp"))
         products=renderer.frame(lead,sp1,sp2,sp3,previous_components)
         for key,array in products.items():
-            if key != "cloud_layers":
+            if key in NUMERIC_ENCODINGS:
                 numeric.add(key,array,lead)
         previous_components=sp2
         hourly=products["rain_1h"]
