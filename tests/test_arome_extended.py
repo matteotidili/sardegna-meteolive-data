@@ -16,13 +16,13 @@ from update_arome_hd import PALETTE
 
 class AromeExtendedTests(unittest.TestCase):
     def test_full_surface_catalog(self):
-        for key in ("t2m", "tminrun", "tmaxrun", "windchill", "humidex", "td2m", "rh2m", "cape", "rain_1h", "precip_phase", "rain_acc", "snow_1h", "snow_acc", "frozen_acc", "wind10", "gust10", "gustmaxrun", "cloud_layers", "sim_ir"):
-            self.assertIn(key, PARAMETERS)
-        self.assertEqual(len(PARAMETERS), 19)
+        expected = ("t2m", "tminrun", "tmaxrun", "windchill", "humidex", "td2m", "rh2m", "cape", "rain_1h", "precip_phase", "rain_acc", "snow_1h", "snow_acc", "frozen_acc", "wind10", "gust10", "gustmaxrun", "cloud_layers", "sim_ir")
+        self.assertEqual(tuple(PARAMETERS), expected)
         self.assertNotIn("pressure_sfc", PARAMETERS)
         self.assertNotIn("winddir10", PARAMETERS)
         self.assertNotIn("sim_refl", PARAMETERS)
         self.assertEqual(STOPS["precip_total"][-1][0], 500)
+        self.assertEqual([x for x, _ in STOPS["temp"]], [-15,-10,-7,-5,-3,-1,0,2,4,6,8,10,15,18,20,25,30,35,37,40,42.5,45,48,50])
         self.assertEqual(PALETTE[-1][0], 80)
         # PNG orario e prodotti cumulati hanno scale distinte
         self.assertEqual([x for x, _ in PALETTE if x > 0], [x for x, _ in STOPS["precip"]])
