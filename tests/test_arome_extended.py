@@ -23,9 +23,12 @@ class AromeExtendedTests(unittest.TestCase):
         self.assertNotIn("sim_refl", PARAMETERS)
         self.assertEqual(STOPS["precip_total"][-1][0], 500)
         self.assertEqual([x for x, _ in STOPS["temp"]], [-15,-10,-7,-5,-3,-1,0,2,4,6,8,10,15,18,20,25,30,35,37,40,42.5,45,48,50])
-        self.assertEqual(PALETTE[-1][0], 80)
-        # PNG orario e prodotti cumulati hanno scale distinte
-        self.assertEqual([x for x, _ in PALETTE if x > 0], [x for x, _ in STOPS["precip"]])
+        # La precipitazione oraria usa classi discrete LaMMA, distinta
+        # dalla scala continua fissa del cumulato dall'inizio della corsa.
+        self.assertEqual(PALETTE[0][0:2], (0, 0.4))
+        self.assertEqual(PALETTE[-1][0:2], (300, 350))
+        self.assertEqual(PARAMETERS["rain_1h"]["scale"], "precip_lamma_1h")
+        self.assertEqual(PARAMETERS["rain_acc"]["scale"], "precip_total")
 
     def test_generate_all_surface_products_from_three_existing_packages(self):
         a = np.full((2, 3), 1.0, dtype=np.float32)
@@ -67,7 +70,7 @@ class AromeExtendedTests(unittest.TestCase):
         self.assertTrue(np.isnan(masked[0, 2]))
 
     def test_palette_marks_no_precipitation_transparent(self):
-        p = palette_image(np.array([[0, 0.3, 4]], dtype=np.float32), "precip")
+        p = palette_image(np.array([[0, 0.3, 4]], dtype=np.float32), "precip_lamma_1h")
         self.assertEqual(p.getpixel((0, 0))[3], 0)
         self.assertGreater(p.getpixel((1, 0))[3], 0)
 

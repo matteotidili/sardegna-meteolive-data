@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - 'scripts/arome_parameters.py'
+      - 'scripts/arome_palette_config.json'
+      - 'tests/test_arome_palette.py'
       - 'scripts/update_arome_hd.py'
       - 'tests/test_arome_extended.py'
       - '.github/workflows/test-arome-extended.yml'
@@ -11,6 +13,8 @@ on:
     branches: [main]
     paths:
       - 'scripts/arome_parameters.py'
+      - 'scripts/arome_palette_config.json'
+      - 'tests/test_arome_palette.py'
       - 'scripts/update_arome_hd.py'
       - 'tests/test_arome_extended.py'
       - '.github/workflows/test-arome-extended.yml'
@@ -31,3 +35,4 @@ jobs:
         run: |
           python -m py_compile scripts/arome_parameters.py scripts/update_arome_hd.py
           python -m unittest discover -s tests -p 'test_arome_extended.py' -v
+          python -m unittest discover -s tests -p 'test_arome_palette.py' -v
