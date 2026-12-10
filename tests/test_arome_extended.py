@@ -30,6 +30,7 @@ class AromeExtendedTests(unittest.TestCase):
     def test_generate_all_surface_products_from_three_existing_packages(self):
         a = np.full((2, 3), 1.0, dtype=np.float32)
         sp1 = {"2t": a*293.15, "2r": a*70, "10u": a*4, "10v": a*0,
+               "cloud_total": a*60,
                "max_10efg": a*6, "max_10nfg": a*3}
         sp2 = {"CAPE_INS": a*500,
                "lcc": a*20, "mcc": a*40, "hcc": a*60,
