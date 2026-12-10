@@ -305,7 +305,6 @@ def run():
                 numeric.add(key,array,lead)
         previous_components=sp2
         hourly=products["rain_1h"]
-        numeric.add("precip_1h",hourly,lead)
         filename=f"precip_h{lead:02d}.png"
         run_root=OUT/"runs"/run_id
         run_root.mkdir(parents=True,exist_ok=True)
