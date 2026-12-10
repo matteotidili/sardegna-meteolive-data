@@ -14,7 +14,7 @@ function corsHeaders(origin) {
     "Access-Control-Allow-Origin": origin === ORIGIN ? ORIGIN : "null",
     "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
     "Access-Control-Allow-Headers": "Range, If-Range",
-    "Access-Control-Expose-Headers": "Accept-Ranges, Content-Length, Content-Range, ETag, Last-Modified",
+    "Access-Control-Expose-Headers": "Accept-Ranges, Content-Length, Content-Range, ETag, Last-Modified, X-Satellite-Cache, X-Satellite-Frame, X-Satellite-Product, X-Satellite-Source",
     "Access-Control-Max-Age": "86400",
     "Vary": "Origin, Range",
   });
@@ -152,6 +152,29 @@ function satellitePathParts(url) {
   return { layer: product, region: match[2], compactTime: match[3] };
 }
 
+function satelliteDetailPathParts(url, now = Date.now()) {
+  const match = url.pathname.match(/^\/satellite-detail\/(ir105|vis06|sandwich|rdt|geocolour|cloudtype)\/(20\d{6}T\d{4}Z)\.(jpg|png)$/);
+  if (!match) return null;
+  const [product, compactTime, extension] = match.slice(1);
+  const definition = SATELLITE_FORMATS[product];
+  const expectedExtension = definition?.format === "image/jpeg" ? "jpg" : "png";
+  const timeMs = Date.parse(satelliteIso(compactTime));
+  if (!definition || extension !== expectedExtension || !Number.isFinite(timeMs)
+    || timeMs < now - SATELLITE_RETENTION_TTL_SECONDS * 1000 || timeMs > now + 5 * 60 * 1000) return null;
+  const values = url.searchParams.get("bbox")?.split(",").map(Number);
+  const width = Number(url.searchParams.get("width"));
+  const height = Number(url.searchParams.get("height"));
+  if (!values || values.length !== 4 || !values.every(Number.isFinite)
+    || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
+    || width !== 2048 || height < 1 || height > 4096 || width * height > 8_388_608) return null;
+  const [minX, minY, maxX, maxY] = values;
+  const [[south, west], [north, east]] = SATELLITE_REGIONS.overview.bounds;
+  const allowed = satelliteRegionRequest({ bounds: [[south, west], [north, east]], width: 2048 });
+  const [westM, southM, eastM, northM] = allowed.bbox.split(",").map(Number);
+  if (!(minX < maxX && minY < maxY && minX >= westM && maxX <= eastM && minY >= southM && maxY <= northM)) return null;
+  return { product, compactTime, width, height, bbox: values.join(",") };
+}
+
 function satelliteIso(compactTime) {
   return compactTime.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})Z$/, "$1-$2-$3T$4:$5:00Z");
 }
@@ -212,6 +235,19 @@ function satellitePackSourceUrl(product, regionKey, compactTime) {
     styles: definition.style, format: definition.format, transparent: String(definition.transparent),
     srs: "EPSG:3857", bbox: request.bbox, width: String(request.width), height: String(request.height),
     time: satelliteIso(compactTime),
+  })) url.searchParams.set(key, value);
+  return url.toString();
+}
+
+function satelliteDetailSourceUrl(resource) {
+  const definition = SATELLITE_FORMATS[resource.product];
+  const endpoint = definition.endpoint === "wms" ? "/geoserver/wms" : "/geoserver/" + definition.endpoint + "/ows";
+  const url = new URL(SATELLITE_ORIGIN + endpoint);
+  for (const [key, value] of Object.entries({
+    service: "WMS", request: "GetMap", version: "1.1.1", layers: definition.layer,
+    styles: definition.style, format: definition.format, transparent: String(definition.transparent),
+    srs: "EPSG:3857", bbox: resource.bbox, width: String(resource.width), height: String(resource.height),
+    time: satelliteIso(resource.compactTime),
   })) url.searchParams.set(key, value);
   return url.toString();
 }
@@ -572,23 +608,148 @@ async function satelliteFrameResponse(request, env, resource, origin) {
       const headers = corsHeaders(origin);
         headers.set("Content-Type", item.mime);
         headers.set("Content-Length", String(bytes.byteLength));
-      headers.set("Cache-Control", "public, max-age=3600, immutable");
-      headers.set("X-Satellite-Frame", resource.compactTime);
+        headers.set("Cache-Control", "public, max-age=3600, immutable");
+        headers.set("X-Satellite-Cache", "HIT");
+        headers.set("X-Satellite-Source", "kv");
+        headers.set("X-Satellite-Frame", resource.compactTime);
         headers.set("X-Satellite-Product", product);
         return new Response(request.method === "HEAD" ? null : bytes, { status: 200, headers });
       }
     }
   } catch { /* KV/free-tier hiccup falls through to the source image. */ }
-  const fallback = satellitePackSourceUrl(product, resource.region, resource.compactTime);
-  const headers = corsHeaders(origin);
-  headers.set("Location", fallback);
-  headers.set("Cache-Control", "no-store");
-  return new Response(null, { status: 302, headers });
+  // Keep cache misses on the Worker. A redirect would send browsers directly
+  // to the WMS and make an archived product appear to bypass Cloudflare.
+  try {
+    const upstream = await fetch(satellitePackSourceUrl(product, resource.region, resource.compactTime), {
+      method: request.method,
+      cf: { cacheTtl: 0 },
+    });
+    const expectedType = SATELLITE_FORMATS[product].format;
+    const contentType = (upstream.headers.get("Content-Type") ?? "").split(";")[0].toLowerCase();
+    if (!upstream.ok || contentType !== expectedType) {
+      await upstream.body?.cancel();
+      return response(502, "Satellite source unavailable", origin, {
+        "Cache-Control": "no-store", "X-Satellite-Cache": "MISS", "X-Satellite-Source": "eumetsat-error",
+        "X-Satellite-Frame": resource.compactTime, "X-Satellite-Product": product,
+      });
+    }
+    const headers = corsHeaders(origin);
+    headers.set("Content-Type", contentType);
+    const contentLength = upstream.headers.get("Content-Length");
+    if (contentLength) headers.set("Content-Length", contentLength);
+    headers.set("Cache-Control", "no-store");
+    headers.set("X-Satellite-Cache", "MISS");
+    headers.set("X-Satellite-Source", "eumetsat-fallback");
+    headers.set("X-Satellite-Frame", resource.compactTime);
+    headers.set("X-Satellite-Product", product);
+    return new Response(request.method === "HEAD" ? null : upstream.body, { status: 200, headers });
+  } catch {
+    return response(502, "Satellite source unavailable", origin, {
+      "Cache-Control": "no-store", "X-Satellite-Cache": "MISS", "X-Satellite-Source": "eumetsat-error",
+      "X-Satellite-Frame": resource.compactTime, "X-Satellite-Product": product,
+    });
+  }
+}
+
+async function satelliteStatusResponse(env, origin) {
+  const [packages, legacy] = await Promise.all([
+    listSatelliteKeys(env.SATELLITE_FRAMES, SATELLITE_PACK_PREFIX),
+    listSatelliteKeys(env.SATELLITE_FRAMES, SATELLITE_LEGACY_PREFIX),
+  ]);
+  const entries = packages.entries.filter((item) => item.name.endsWith(".smpk"));
+  const framesByRegion = { overview: 0, sardegna: 0 };
+  const productsByRegion = { overview: {}, sardegna: {} };
+  const stamps = [];
+  let storageBytes = 0;
+  for (const entry of entries) {
+    const match = entry.name.match(/^sat\/v2\/(overview|sardegna)\/(20\d{6}T\d{4}Z)\.smpk$/);
+    if (!match) continue;
+    const [, region, stamp] = match;
+    framesByRegion[region]++;
+    stamps.push(stamp);
+    storageBytes += Number(entry.metadata?.bytes ?? 0);
+    for (const item of entry.metadata?.products ?? []) {
+      const product = String(item).split("@")[0];
+      if (SATELLITE_FORMATS[product]) productsByRegion[region][product] = (productsByRegion[region][product] ?? 0) + 1;
+    }
+  }
+  for (const item of legacy.entries) storageBytes += Number(item.metadata?.bytes ?? 0);
+  const today = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  const usageKey = SATELLITE_PACK_PREFIX + "usage/" + today;
+  const usage = packages.entries.find((item) => item.name === usageKey)?.metadata
+    ?? await env.SATELLITE_FRAMES.get(usageKey, { type: "json" }) ?? null;
+  const compactIso = (stamp) => stamp
+    ? stamp.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})Z$/, "$1-$2-$3T$4:$5:00Z")
+    : null;
+  const sortedStamps = stamps.sort();
+  const body = {
+    generatedAt: new Date().toISOString(),
+    schedule: "*/5 * * * * UTC",
+    retentionHours: SATELLITE_RETENTION_TTL_SECONDS / 3600,
+    products: Object.keys(SATELLITE_FORMATS),
+    packages: entries.length,
+    framesByRegion,
+    productsByRegion,
+    earliestFrameAt: compactIso(sortedStamps[0]),
+    latestFrameAt: compactIso(sortedStamps.at(-1)),
+    storageBytesEstimate: storageBytes,
+    storageGuardBytes: SATELLITE_STORAGE_GUARD_BYTES,
+    dailyWrites: {
+      packageWrites: Number(usage?.packageWrites ?? 0),
+      counterWrites: Number(usage?.counterWrites ?? 0),
+      legacyTtlWrites: Number(usage?.legacyTtlWrites ?? 0),
+      estimate: Number(usage?.packageWrites ?? 0) + Number(usage?.counterWrites ?? 0) + Number(usage?.legacyTtlWrites ?? 0),
+      budget: SATELLITE_CAPTURE_WRITE_LIMIT,
+      freeLimit: 1000,
+    },
+    legacyKeys: legacy.entries.length,
+    diagnosticListOperations: packages.requests + legacy.requests,
+  };
+  return response(200, JSON.stringify(body), origin, {
+    "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=30",
+  });
+}
+
+async function satelliteDetailResponse(request, resource, origin) {
+  try {
+    const upstream = await fetch(satelliteDetailSourceUrl(resource), {
+      method: request.method,
+      cf: { cacheTtl: 60, cacheEverything: true },
+    });
+    const expectedType = SATELLITE_FORMATS[resource.product].format;
+    const contentType = (upstream.headers.get("Content-Type") ?? "").split(";")[0].toLowerCase();
+    if (!upstream.ok || contentType !== expectedType) {
+      await upstream.body?.cancel();
+      return response(502, "Satellite detail unavailable", origin, { "Cache-Control": "no-store",
+        "X-Satellite-Cache": "MISS", "X-Satellite-Source": "eumetsat-error",
+        "X-Satellite-Frame": resource.compactTime, "X-Satellite-Product": resource.product });
+    }
+    const headers = corsHeaders(origin);
+    headers.set("Content-Type", contentType);
+    const contentLength = upstream.headers.get("Content-Length");
+    if (contentLength) headers.set("Content-Length", contentLength);
+    headers.set("Cache-Control", "public, max-age=60");
+    headers.set("X-Satellite-Cache", "MISS");
+    headers.set("X-Satellite-Source", "eumetsat-detail");
+    headers.set("X-Satellite-Frame", resource.compactTime);
+    headers.set("X-Satellite-Product", resource.product);
+    return new Response(request.method === "HEAD" ? null : upstream.body, { status: 200, headers });
+  } catch {
+    return response(502, "Satellite detail unavailable", origin, { "Cache-Control": "no-store",
+      "X-Satellite-Cache": "MISS", "X-Satellite-Source": "eumetsat-error",
+      "X-Satellite-Frame": resource.compactTime, "X-Satellite-Product": resource.product });
+  }
 }
 
 export default {
-  async scheduled(_event, env, ctx) {
-    ctx.waitUntil(captureSatelliteFrames(env).catch((error) => console.error("Satellite archive update failed:", error?.message ?? error)));
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(captureSatelliteFrames(env).then((result) => {
+      console.log("Satellite archive capture", JSON.stringify({
+        cron: event.cron, scheduledAt: new Date(event.scheduledTime ?? Date.now()).toISOString(), ...result,
+      }));
+    }).catch((error) => console.error("Satellite archive update failed:", JSON.stringify({
+      cron: event.cron, scheduledAt: new Date(event.scheduledTime ?? Date.now()).toISOString(), message: error?.message ?? String(error),
+    }))));
   },
   async fetch(request, env = {}) {
     const origin = request.headers.get("Origin") || "";
@@ -599,6 +760,16 @@ export default {
     if (origin && origin !== ORIGIN) return response(403, "Origin not allowed", origin);
     if (!["GET", "HEAD"].includes(request.method)) return response(405, "Method not allowed", origin, { Allow: "GET, HEAD, OPTIONS" });
     const url = new URL(request.url);
+    if (url.pathname === "/satellite-status") {
+      if (!env.SATELLITE_FRAMES) return response(503, "Satellite archive unavailable", origin, { "Cache-Control": "no-store" });
+      try { return await satelliteStatusResponse(env, origin); }
+      catch { return response(503, "Satellite archive status unavailable", origin, { "Cache-Control": "no-store" }); }
+    }
+    const satelliteDetail = satelliteDetailPathParts(url);
+    if (url.pathname.startsWith("/satellite-detail/")) {
+      if (!satelliteDetail) return response(400, "Invalid satellite detail request", origin, { "Cache-Control": "no-store" });
+      return satelliteDetailResponse(request, satelliteDetail, origin);
+    }
     const satelliteResource = satellitePathParts(url);
     if (satelliteResource) {
       if (request.method === "OPTIONS") return response(204, null, origin);
@@ -622,4 +793,5 @@ export default {
 };
 
 export { pathParts, rangeAllowed, satellitePathParts, satelliteLayerTimes, satelliteSourceUrl,
-  satellitePackSourceUrl, satellitePackageKey, encodeSatellitePack, decodeSatellitePack, captureSatelliteFrames };
+  satellitePackSourceUrl, satellitePackageKey, satelliteDetailPathParts, satelliteDetailSourceUrl,
+  encodeSatellitePack, decodeSatellitePack, captureSatelliteFrames };

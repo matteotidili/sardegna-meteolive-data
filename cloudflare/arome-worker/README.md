@@ -8,7 +8,11 @@ Il Cron interroga ogni cinque minuti il catalogo WMS EUMETView e acquisisce solo
 
 I pacchetti nuovi sono archiviati con chiavi `sat/v2/<regione>/<timestamp>.smpk`. Ogni acquisizione cerca prima con il prefisso `sat/v2/`, cioè lo stesso usato per la scrittura. Il prefisso `sat/v1/` è consultato separatamente solo per applicare gradualmente la scadenza automatica ai vecchi frame; il Worker non cancella esplicitamente le chiavi. Se tutti i prodotti del frame sono già presenti nel pacchetto, il Worker salta i WMS GetMap e non riscrive né il pacchetto né il contatore giornaliero.
 
-Il budget applicativo ferma le nuove scritture a 700 al giorno, pari al 70% del limite Free di 1.000; 100 operazioni sono riservate a esecuzioni concorrenti. Nel conteggio rientrano i tentativi di scrittura dei pacchetti, del contatore e dell’aggiornamento TTL dei vecchi frame, inclusi i tentativi falliti. Il contatore viene scritto una sola volta quando un’acquisizione produce effettivamente scritture, non ad ogni passaggio del Cron. Il Worker lascia inoltre cinque subrequest di margine rispetto al limite di 50 per invocazione e limita l’archivio a 650 MiB, lasciando almeno il 30% della capacità di storage inutilizzata.
+Il budget applicativo ferma le nuove scritture quando la stima raggiunge 600 al giorno, lasciando il 40% del limite Free di 1.000 libero; il contatore include pacchetti, aggiornamenti TTL e scritture fallite già riservate. Le 100 operazioni successive al tetto applicativo costituiscono margine aggiuntivo per acquisizioni concorrenti. Il contatore viene scritto una sola volta quando un’acquisizione produce effettivamente scritture, non ad ogni passaggio del Cron. Il Worker lascia cinque subrequest di margine rispetto al limite di 50 per invocazione e limita l’archivio a 650 MiB, lasciando oltre il 30% della capacità di storage inutilizzata. Il Cron esegue due richieste KV di listing ogni cinque minuti (576 al giorno, circa il 58% del limite Free di 1.000); le letture puntuali restano ampiamente sotto il limite Free di 100.000 al giorno nel profilo di acquisizione previsto. La quota effettiva dell’account va comunque controllata in Cloudflare Analytics.
+
+Le risposte dei frame includono `X-Satellite-Cache` (`HIT`/`MISS`) e `X-Satellite-Source` (`kv`, `eumetsat-fallback` o `eumetsat-error`). Un frame archiviato viene restituito direttamente da KV; su un miss il Worker inoltra la richiesta al WMS e restituisce lo stream senza redirect del browser verso EUMETSAT. L’header `X-Satellite-Frame` identifica il timestamp servito. Il fallback evita il bypass browser/CORS, ma non equivale a un hit KV e può avere la latenza del WMS.
+
+L’endpoint di sola lettura `/satellite-status` restituisce conteggi dei pacchetti per area, prodotti nei metadati, estremi temporali, byte stimati dallo storage e contatore giornaliero. Usa due richieste di listing e una lettura KV soltanto se i metadati del contatore non sono disponibili; non scrive chiavi. Le esecuzioni Cron producono inoltre una riga di log JSON con timestamp pianificato, frame acquisiti, scritture stimate, byte e subrequest oppure l’errore.
 
 ## Deploy senza servizi a pagamento
 
@@ -17,7 +21,7 @@ Il worker usa solo Workers Free e `workers.dev`: nessun dominio, R2, D1 o serviz
 - Secret `CLOUDFLARE_API_TOKEN`, creato con il permesso Cloudflare **Edit Cloudflare Workers** e limitato al solo account interessato.
 - Repository variable `CLOUDFLARE_ACCOUNT_ID`.
 
-Il workflow `Deploy AROME numeric proxy` esegue prima `npm test` e poi distribuisce il Worker su push a `main` o avvio manuale. Non aggiungere token al repository o ai file di configurazione. Il piano Free documenta 100.000 richieste/giorno, 10 ms CPU per richiesta, fino a 50 subrequest per invocazione e cinque Cron Trigger per account; il proxy AROME non usa KV o D1. L’archivio satellitare usa esclusivamente il namespace KV esistente `SATELLITE_FRAMES`, entro i limiti gratuiti e i guard-rail descritti sopra.
+Il workflow `Deploy AROME numeric proxy` esegue prima `npm test` e poi distribuisce il Worker su push a `main` o avvio manuale. Non aggiungere token al repository o ai file di configurazione. Il piano Free documenta 100.000 richieste Worker al giorno e fino a 50 subrequest per invocazione; i limiti KV Free documentati sono 100.000 letture, 1.000 scritture, 1.000 listing al giorno e 1 GB per namespace. L’archivio usa solo il namespace KV esistente `SATELLITE_FRAMES`; le scadenze TTL non consumano operazioni delete. Riferimenti aggiornati: [limiti Workers KV](https://developers.cloudflare.com/kv/platform/limits/), [prezzi KV](https://developers.cloudflare.com/kv/platform/pricing/), [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/).
 
 ## Budget richieste AROME
 
@@ -25,7 +29,7 @@ Dal flusso attuale del pannello puntuale, una prima consultazione di cinque vari
 
 ## Collegamento GitHub Pages
 
-Dopo il deploy, il workflow registra automaticamente l'URL `workers.dev` in `data/arome/numeric-proxy.json`. Il frontend legge quel piccolo file di configurazione dal repository dati e sostituisce soltanto gli URL dei pack e degli indici AROME; non serve configurare una variabile anche nel repository web. Raster, radar, satelliti e API stazioni rimangono invariati.
+Dopo il deploy, il workflow registra automaticamente l’URL `workers.dev` in `data/arome/numeric-proxy.json`. Il frontend legge quel piccolo file di configurazione dal repository dati e sostituisce soltanto gli URL dei pack e degli indici AROME; non serve configurare una variabile anche nel repository web. Raster, radar, satelliti e API stazioni rimangono invariati.
 
 ## Verifica
 
@@ -37,6 +41,8 @@ curl -i -H 'Origin: https://matteotidili.github.io' -H 'Range: bytes=0-127' \
 ```
 
 La risposta deve essere `206` con `Content-Range`, `Accept-Ranges`, `Content-Length` e `Access-Control-Allow-Origin: https://matteotidili.github.io`. Se l'upstream ignora Range, il Worker interrompe la risposta e non finge un `206`.
+
+Per il satellite, verificare `GET /satellite-status` e chiamare un timestamp recente con `Origin: https://matteotidili.github.io`. `X-Satellite-Source: kv` conferma che il frame era archiviato; `eumetsat-fallback` segnala che l’origine è stata interrogata in quella richiesta. Un HTTP 200 da solo non prova un hit.
 
 ## Limite operativo
 
