@@ -1,6 +1,6 @@
 # AROME HD — confronto delle palette con le legende ufficiali LaMMA
 
-Versione palette: `2026.12.10.2`. Riferimento consultato il 10 dicembre 2026: [visualizzatore ufficiale LaMMA](https://www.lamma.toscana.it/modelli/atmo/mappe/atmosfera). Sono state confrontate le legende effettivamente visualizzate e i campioni RGB dei raster ufficiali; non sono stati dedotti colori da una resa approssimativa.
+Versione palette iniziale: `2026.12.10.2`; definizioni aggiornate: `2026.12.11.1`. Riferimento consultato il 10 dicembre 2026: [visualizzatore ufficiale LaMMA](https://www.lamma.toscana.it/modelli/atmo/mappe/atmosfera). Sono state confrontate le legende effettivamente visualizzate e i campioni RGB dei raster ufficiali; non sono stati dedotti colori da una resa approssimativa.
 
 ## Esito e perimetro
 
@@ -291,3 +291,31 @@ La scala per precipitazione cumulata AROME resta distinta da quella oraria: la p
 - Le soglie sono indipendenti dai valori minimi/massimi del frame. L’interrogazione puntuale legge il campo numerico originale AROME; non ricava il valore dai colori. I dati numerici, le unità fisiche e la griglia 0,01° non cambiano.
 - Un cambio `palette_version` invalida gli asset cromatici della corsa e forza la rigenerazione di tutti i lead della corsa completa. Il manifest completo viene pubblicato solo dopo la validazione della corsa intera, tramite l’attuale publish atomico.
 - Test sintetici verificano ogni soglia/colore, l’alpha della precipitazione e l’identità dei pixel WebP lossless con il renderer. La verifica operativa della generazione completa e del deployment va riportata separatamente dall’esito dei test locali.
+
+## Aggiornamento 11 dicembre 2026 — verifica completa del catalogo AROME
+
+La selezione prodotti LaMMA consultata il 10 dicembre espone T2m, umidità relativa a 2 m, precipitazioni con finestre fisse 1/3/6/12/24 h, neve accumulata a 6/24 h, vento e raffica a 10 m, nuvolosità totale, pressione al livello del mare, temperature a livelli isobarici, altezza dello zero termico e diversi indici convettivi. Le scale sono applicate solo a grandezze con semantica e finestra temporale confrontabili. L’audit distingue ora ogni prodotto AROME; non restano stati `legacy-unverified` nella configurazione.
+
+| Parametro AROME | Esito | Motivazione / trattamento |
+|---|---|---|
+| Temperatura a 2 m | LaMMA verificata | Scala discreta T2m LaMMA, colori e soglie del manifest. |
+| Umidità relativa a 2 m | LaMMA verificata | Scala discreta RH2m LaMMA. |
+| Precipitazione dell’ora precedente | LaMMA verificata | Prodotto LaMMA a 1 h; non è una cumulata su 24 h. |
+| Vento a 10 m | LaMMA verificata | Classi LaMMA/Beaufort; AROME m/s convertiti in km/h prima della classe. |
+| Raffica dell’ora precedente | LaMMA verificata | Classi raffica LaMMA; conversione m/s → km/h. |
+| CAPE | LaMMA verificata | Classificazione discreta CAPE. |
+| Minima e massima dalla partenza del run | Adattamento LaMMA | Riutilizzano la scala T2m: la variabile è un estremo temporale e LaMMA non offre questo prodotto equivalente nel selettore verificato. L’adattamento è esplicitato, non dichiarato come corrispondenza diretta. |
+| Raffica massima dall’inizio del run | Adattamento LaMMA | Riutilizza la classificazione della raffica a 10 m, ma l’estremo run non equivale alla raffica istantanea LaMMA. |
+| Wind chill, Humidex, punto di rugiada | Personalizzate, senza equivalente diretto | Indici o variabili non presenti come prodotti selezionabili nel catalogo LaMMA consultato. Le scale locali restano continue e meteorologicamente dedicate. |
+| Precipitazione cumulata dal run | Personalizzata, senza equivalente diretto | La finestra cambia con il lead; non è equivalente alle finestre LaMMA fisse di 1/3/6/12/24 h. Non si applica una scala 24 h a tutti i lead. |
+| Neve oraria | Personalizzata, senza equivalente diretto | LaMMA pubblica accumuli neve a 6 e 24 h, non un prodotto orario confrontabile. |
+| Neve cumulata e neve + graupel dal run | Personalizzate, senza equivalente diretto | Finestra variabile dal run; il prodotto neve + graupel ha inoltre componenti diverse. |
+| Tipo di precipitazione | Diagnostica derivata | Classi calcolate dai campi AROME di pioggia/neve/graupel; non è attribuita a LaMMA. |
+| Nuvolosità bassa/media/alta | Composita RGB personalizzata | Rappresenta tre strati, mentre il prodotto selezionabile LaMMA è nuvolosità totale. I tre canali e i colori sono nel manifest. |
+| Infrarosso simulato | Personalizzato, senza equivalente diretto | Campo diagnostico simulato; nessun prodotto equivalente nel catalogo modellistico LaMMA consultato. |
+
+I parametri di temperatura minima/massima, wind chill, Humidex, punto di rugiada, precipitazioni cumulative, tipo di precipitazione, neve/graupel, raffica massima, nuvolosità e infrarosso simulato sono così classificati singolarmente: nessuno resta etichettato genericamente come legacy o non verificato. Non sono stati aggiunti prodotti o scale LaMMA non riscontrati.
+
+La palette centralizzata è versionata `2026.12.11.1`. Il manifest serializza modalità continua/discreta/categoriale, soglie, colori, limiti fuori scala, unità e nota di provenienza; la legenda frontend legge la definizione del manifest della corsa visualizzata. La trasparenza resta gestita dal renderer: le celle senza precipitazione sono trasparenti nella mappa oraria, mentre il colore bianco è solo il campione sotto-soglia della scala. I campi numerici originali restano separati dalla resa cromatica e non vengono riscalati per adattarli ai colori.
+
+Per il rilascio del 10 dicembre 18Z, 51/51 scadenze sono già pubblicate. Un cambio di palette non deve attivare il percorso ordinario che azzera i frame e riscarica GRIB: il workflow attuale tratta un mismatch di `palette_version` come rigenerazione completa da H+01. Prima di pubblicare una nuova palette è quindi necessario usare un percorso di recolor che riutilizzi i pack numerici esistenti, rigeneri solo i parametri cambiati e pubblichi raster e manifest in un unico bundle atomico. Questa condizione evita di dichiarare aggiornata una corsa quando i raster appartengono ancora alla palette precedente.
