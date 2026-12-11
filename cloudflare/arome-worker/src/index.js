@@ -104,12 +104,10 @@ const SATELLITE_MAX_VALUE_BYTES = 25 * 1024 * 1024;
 const SATELLITE_STORAGE_GUARD_BYTES = 650 * 1024 * 1024;
 const SATELLITE_MAX_CAPTURE_SUBREQUESTS = 50;
 const SATELLITE_SUBREQUEST_HEADROOM = 5;
-// Cloudflare Workers KV's Free plan allows 1,000 writes per day. Keep this
-// archive below 70% so other namespace activity and concurrent cron runs
-// still have headroom. Reserve 100 of those 700 writes for two overlapping
-// captures (at most 48 package writes plus a counter each). The usage record
-// includes package, legacy-TTL, and counter puts.
-const SATELLITE_DAILY_WRITE_BUDGET = 700;
+// Cloudflare Workers KV Free permits 1,000 writes/day. Keep a 100-write
+// reserve for overlapping cron captures and other namespace activity. The
+// usage record includes package, legacy-TTL, and counter puts.
+const SATELLITE_DAILY_WRITE_BUDGET = 1000;
 const SATELLITE_CONCURRENT_WRITE_RESERVE = 100;
 const SATELLITE_CAPTURE_WRITE_LIMIT = SATELLITE_DAILY_WRITE_BUDGET - SATELLITE_CONCURRENT_WRITE_RESERVE;
 const SATELLITE_RETENTION_TTL_SECONDS = 4 * 60 * 60;
@@ -722,14 +720,18 @@ async function satelliteManifestResponse(env, origin) {
       });
     }
     const listing = await listSatelliteKeys(env.SATELLITE_FRAMES, SATELLITE_PACK_PREFIX);
-    const cutoff = Date.now() - 3 * 60 * 60 * 1000;
+    // KV retains satellite packages for four hours. Keep the manifest window
+    // aligned with that archive so a temporary capture/source outage does not
+    // make still-readable frames disappear from the UI after three hours.
+    const now = Date.now();
+    const cutoff = now - SATELLITE_RETENTION_TTL_SECONDS * 1000;
     const framesByRegion = { overview: new Map(), sardegna: new Map() };
     for (const entry of listing.entries) {
       const match = entry.name.match(/^sat\/v2\/(overview|sardegna)\/(20\d{6}T\d{4}Z)\.smpk$/);
       if (!match) continue;
       const [, region, stamp] = match;
       const at = Date.parse(satelliteIso(stamp));
-      if (!Number.isFinite(at) || at < cutoff || at > Date.now()) continue;
+      if (!Number.isFinite(at) || at < cutoff || at > now) continue;
       for (const record of entry.metadata?.products ?? []) {
         const [product, recordStamp] = String(record).split("@");
         if (recordStamp !== stamp || !SATELLITE_FORMATS[product]) continue;
@@ -744,17 +746,19 @@ async function satelliteManifestResponse(env, origin) {
       const sardegna = framesByRegion.sardegna.get(product) ?? new Set();
       const stamps = [...overview].filter((stamp) => sardegna.has(stamp)).sort();
       const frames = stamps.map(satelliteIso);
+      const latest = frames.at(-1) ?? null;
       const wms_url = `https://view.eumetsat.int/geoserver${definition.endpoint === "wms" ? "/wms" : `/${definition.endpoint}/ows`}`;
       return {
         product, label: definition.label, layer: definition.layer, attribution: definition.attribution,
         format: definition.format, step_minutes: definition.step_minutes, wms_url,
-        bounds: overviewBounds, frames, latest: frames.at(-1) ?? null, daytime_only: definition.daytime_only,
+        bounds: overviewBounds, frames, latest, latestAgeMinutes: latest ? Math.max(0, Math.floor((now - Date.parse(latest)) / 60_000)) : null,
+        daytime_only: definition.daytime_only,
         ...(definition.visibleLayer ? { sandwich_visible: {
           wms_url: "https://view.eumetsat.int/geoserver/wms", layer: definition.visibleLayer, format: "image/jpeg",
         } } : {}),
       };
     });
-    const body = JSON.stringify({ generatedAt: new Date().toISOString(), archiveWindowHours: 3,
+    const body = JSON.stringify({ generatedAt: new Date(now).toISOString(), archiveWindowHours: SATELLITE_RETENTION_TTL_SECONDS / 3600,
       source: "sat/v2", regions: Object.keys(SATELLITE_REGIONS), listOperations: listing.requests, products });
     const result = response(200, body, origin, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=30",
       "X-Satellite-Manifest-Source": "kv-metadata" });

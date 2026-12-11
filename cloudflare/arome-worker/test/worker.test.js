@@ -150,10 +150,13 @@ test("satellite archive route extracts byte-identical JPEG and transparent PNG f
 });
 
 test("satellite status reports archive coverage and quota usage without exposing secrets", async () => {
+  const stamp = new Date(Math.floor((Date.now() - 10 * 60_000) / 600_000) * 600_000)
+    .toISOString().slice(0, 16).replace(/[-:]/g, "") + "Z";
+  const today = new Date().toISOString().slice(0, 10).replace(/-/g, "");
   const frames = new Map([
-    ["sat/v2/sardegna/20261210T0800Z.smpk", { metadata: { bytes: 100, products: ["vis06@20261210T0800Z", "ir105@20261210T0800Z"] } }],
-    ["sat/v2/overview/20261210T0800Z.smpk", { metadata: { bytes: 150, products: ["rdt@20261210T0800Z"] } }],
-    ["sat/v2/usage/20261210", { metadata: { day: "20261210", packageWrites: 2, counterWrites: 1, legacyTtlWrites: 0 } }],
+    [`sat/v2/sardegna/${stamp}.smpk`, { metadata: { bytes: 100, products: [`vis06@${stamp}`, `ir105@${stamp}`] } }],
+    [`sat/v2/overview/${stamp}.smpk`, { metadata: { bytes: 150, products: [`rdt@${stamp}`] } }],
+    [`sat/v2/usage/${today}`, { metadata: { day: today, packageWrites: 2, counterWrites: 1, legacyTtlWrites: 0 } }],
   ]);
   const env = { SATELLITE_FRAMES: {
     list: async ({ prefix }) => ({ list_complete: true, keys: [...frames.entries()]
@@ -170,12 +173,14 @@ test("satellite status reports archive coverage and quota usage without exposing
   assert.equal(body.productsByRegion.sardegna.vis06, 1);
   assert.equal(body.dailyWrites.estimate, 3);
   assert.equal(body.dailyWrites.freeLimit, 1000);
-  assert.equal(body.latestFrameAt, "2026-12-10T08:00:00Z");
+  assert.equal(body.latestFrameAt, stamp.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})Z$/, "$1-$2-$3T$4:$5:00Z"));
   assert.equal(JSON.stringify(body).includes("CLOUDFLARE_API_TOKEN"), false);
 });
 
-test("satellite manifest is generated from archived KV metadata without source requests or KV writes", async () => {
-  const stamp = new Date(Math.floor((Date.now() - 10 * 60_000) / 600_000) * 600_000)
+test("satellite manifest retains archived frames through the four-hour KV window without source requests or KV writes", async () => {
+  // This frame is outside the old three-hour manifest cutoff but still inside
+  // the four-hour TTL of the stored KV package.
+  const stamp = new Date(Math.floor((Date.now() - 210 * 60_000) / 600_000) * 600_000)
     .toISOString().slice(0, 16).replace(/[-:]/g, "") + "Z";
   const products = ["ir105", "vis06", "sandwich", "rdt", "geocolour", "cloudtype"];
   const keys = ["overview", "sardegna"].map((region) => ({
@@ -198,9 +203,11 @@ test("satellite manifest is generated from archived KV metadata without source r
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("X-Satellite-Manifest-Source"), "kv-metadata");
     assert.equal(calls.length, 1);
+    assert.equal(body.archiveWindowHours, 4);
     assert.deepEqual(body.products.map((item) => item.product), products);
     for (const product of body.products) {
       assert.deepEqual(product.frames, [stamp.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})Z$/, "$1-$2-$3T$4:$5:00Z")]);
+      assert.equal(product.latestAgeMinutes >= 210 && product.latestAgeMinutes <= 219, true);
     }
     assert.equal(body.products.find((item) => item.product === "sandwich").sandwich_visible.layer, "mtg_fd:vis06_hrfi");
   } finally {
@@ -230,12 +237,13 @@ test("detail image proxy accepts bounded native-resolution requests and blocks a
   const projectX = (lon) => 6378137 * lon * Math.PI / 180;
   const projectY = (lat) => 6378137 * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
   const bbox = [projectX(8), projectY(39), projectX(10), projectY(41)].join(",");
-  const time = "20261210T0800Z";
+  const time = new Date(Math.floor((Date.now() - 60 * 60_000) / 600_000) * 600_000)
+    .toISOString().slice(0, 16).replace(/[-:]/g, "") + "Z";
   const url = new URL(`https://worker.test/satellite-detail/geocolour/${time}.png`);
   url.searchParams.set("bbox", bbox);
   url.searchParams.set("width", "2048");
   url.searchParams.set("height", "2355");
-  const resource = satelliteDetailPathParts(url, Date.parse("2026-12-10T09:00:00Z"));
+  const resource = satelliteDetailPathParts(url, Date.now());
   assert.deepEqual(resource, { product: "geocolour", compactTime: time, width: 2048, height: 2355, bbox });
   const source = new URL(satelliteDetailSourceUrl(resource));
   assert.equal(source.hostname, "view.eumetsat.int");
@@ -246,10 +254,10 @@ test("detail image proxy accepts bounded native-resolution requests and blocks a
 
   const outside = new URL(url);
   outside.searchParams.set("bbox", "999999999,0,1000000000,1");
-  assert.equal(satelliteDetailPathParts(outside, Date.parse("2026-12-10T09:00:00Z")), null);
+  assert.equal(satelliteDetailPathParts(outside, Date.now()), null);
   const tooLarge = new URL(url);
   tooLarge.searchParams.set("height", "9000");
-  assert.equal(satelliteDetailPathParts(tooLarge, Date.parse("2026-12-10T09:00:00Z")), null);
+  assert.equal(satelliteDetailPathParts(tooLarge, Date.now()), null);
 
   const originalFetch = globalThis.fetch;
   let upstreamCalls = 0;
@@ -367,13 +375,13 @@ test("satellite capture archives only the six retained products with one KV writ
   }
 });
 
-test("daily KV quota guard accounts for package and counter writes and stops before WMS when exhausted", async () => {
+test("daily KV quota guard accounts for package and counter writes and preserves a 100-write reserve", async () => {
   const originalFetch = globalThis.fetch;
   const requests = [];
   let puts = 0;
   const today = "20261205";
   const usageKey = `sat/v2/usage/${today}`;
-  const usageMetadata = { day: today, packageWrites: 450, counterWrites: 150 };
+  const usageMetadata = { day: today, packageWrites: 750, counterWrites: 150 };
   globalThis.fetch = async (input) => {
     const url = new URL(String(input));
     if (url.searchParams.get("request") === "GetCapabilities") {
@@ -391,7 +399,7 @@ test("daily KV quota guard accounts for package and counter writes and stops bef
   } };
   try {
     const result = await captureSatelliteFrames(env, Date.parse("2026-12-05T16:30:00Z"));
-    assert.equal(result.dailyTotalWritesEstimate, 600);
+    assert.equal(result.dailyTotalWritesEstimate, 900);
     assert.equal(result.stored, 0);
     assert.equal(requests.length, 0);
     assert.equal(puts, 0);
