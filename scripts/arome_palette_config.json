@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "palette_version": "2026.12.10.2",
+  "palette_version": "2026.12.11.1",
   "source": {
     "name": "Consorzio LaMMA",
     "url": "https://www.lamma.toscana.it/modelli/atmo/mappe/atmosfera",
@@ -203,9 +203,11 @@
           ]
         ]
       ],
-      "status": "legacy-unverified",
+      "status": "custom-no-lamma-equivalent",
       "transparent_below": null,
-      "overflow_policy": "clamp-to-end-color"
+      "overflow_policy": "clamp-to-end-color",
+      "palette_source": "Sardegna MeteoLive",
+      "notes": "Scala meteorologica personalizzata; non verificata come convenzione LaMMA equivalente."
     },
     "heat": {
       "mode": "continuous",
@@ -267,9 +269,11 @@
           ]
         ]
       ],
-      "status": "legacy-unverified",
+      "status": "custom-no-lamma-equivalent",
       "transparent_below": 25,
-      "overflow_policy": "clamp-to-end-color"
+      "overflow_policy": "clamp-to-end-color",
+      "palette_source": "Sardegna MeteoLive",
+      "notes": "Scala meteorologica personalizzata; non verificata come convenzione LaMMA equivalente."
     },
     "humidity": {
       "mode": "continuous",
@@ -323,9 +327,11 @@
           ]
         ]
       ],
-      "status": "legacy-unverified",
+      "status": "custom-no-lamma-equivalent",
       "transparent_below": null,
-      "overflow_policy": "clamp-to-end-color"
+      "overflow_policy": "clamp-to-end-color",
+      "palette_source": "Sardegna MeteoLive",
+      "notes": "Scala meteorologica personalizzata; non verificata come convenzione LaMMA equivalente."
     },
     "wind": {
       "mode": "continuous",
@@ -411,9 +417,11 @@
           ]
         ]
       ],
-      "status": "legacy-unverified",
+      "status": "custom-no-lamma-equivalent",
       "transparent_below": 2,
-      "overflow_policy": "clamp-to-end-color"
+      "overflow_policy": "clamp-to-end-color",
+      "palette_source": "Sardegna MeteoLive",
+      "notes": "Scala meteorologica personalizzata; non verificata come convenzione LaMMA equivalente."
     },
     "gust": {
       "mode": "continuous",
@@ -483,9 +491,11 @@
           ]
         ]
       ],
-      "status": "legacy-unverified",
+      "status": "custom-no-lamma-equivalent",
       "transparent_below": 4,
-      "overflow_policy": "clamp-to-end-color"
+      "overflow_policy": "clamp-to-end-color",
+      "palette_source": "Sardegna MeteoLive",
+      "notes": "Scala meteorologica personalizzata; non verificata come convenzione LaMMA equivalente."
     },
     "cape": {
       "mode": "continuous",
@@ -555,9 +565,11 @@
           ]
         ]
       ],
-      "status": "legacy-unverified",
+      "status": "custom-no-lamma-equivalent",
       "transparent_below": 25,
-      "overflow_policy": "clamp-to-end-color"
+      "overflow_policy": "clamp-to-end-color",
+      "palette_source": "Sardegna MeteoLive",
+      "notes": "Scala meteorologica personalizzata; non verificata come convenzione LaMMA equivalente."
     },
     "precip": {
       "mode": "continuous",
@@ -635,9 +647,11 @@
           ]
         ]
       ],
-      "status": "legacy-unverified",
+      "status": "custom-no-lamma-equivalent",
       "transparent_below": 0.1,
-      "overflow_policy": "clamp-to-end-color"
+      "overflow_policy": "clamp-to-end-color",
+      "palette_source": "Sardegna MeteoLive",
+      "notes": "Scala meteorologica personalizzata; non verificata come convenzione LaMMA equivalente."
     },
     "precip_total": {
       "mode": "continuous",
@@ -755,9 +769,11 @@
           ]
         ]
       ],
-      "status": "legacy-unverified",
+      "status": "custom-no-lamma-equivalent",
       "transparent_below": 0.1,
-      "overflow_policy": "clamp-to-end-color"
+      "overflow_policy": "clamp-to-end-color",
+      "palette_source": "Sardegna MeteoLive",
+      "notes": "Scala meteorologica personalizzata; non verificata come convenzione LaMMA equivalente."
     },
     "snow": {
       "mode": "continuous",
@@ -811,9 +827,11 @@
           ]
         ]
       ],
-      "status": "legacy-unverified",
+      "status": "custom-no-lamma-equivalent",
       "transparent_below": 0.1,
-      "overflow_policy": "clamp-to-end-color"
+      "overflow_policy": "clamp-to-end-color",
+      "palette_source": "Sardegna MeteoLive",
+      "notes": "Scala meteorologica personalizzata; non verificata come convenzione LaMMA equivalente."
     },
     "snow_total": {
       "mode": "continuous",
@@ -883,9 +901,11 @@
           ]
         ]
       ],
-      "status": "legacy-unverified",
+      "status": "custom-no-lamma-equivalent",
       "transparent_below": 0.1,
-      "overflow_policy": "clamp-to-end-color"
+      "overflow_policy": "clamp-to-end-color",
+      "palette_source": "Sardegna MeteoLive",
+      "notes": "Scala meteorologica personalizzata; non verificata come convenzione LaMMA equivalente."
     },
     "ir": {
       "mode": "continuous",
@@ -963,9 +983,11 @@
           ]
         ]
       ],
-      "status": "legacy-unverified",
+      "status": "custom-no-lamma-equivalent",
       "transparent_below": null,
-      "overflow_policy": "clamp-to-end-color"
+      "overflow_policy": "clamp-to-end-color",
+      "palette_source": "Sardegna MeteoLive",
+      "notes": "Scala meteorologica personalizzata; non verificata come convenzione LaMMA equivalente."
     },
     "temp_lamma_2m": {
       "mode": "discrete",
@@ -1251,19 +1273,38 @@
     },
     "cloud_layers": {
       "mode": "rgb-composite",
-      "status": "legacy-unverified",
-      "notes": "Nubi basse, medie e alte codificate nei canali RGB; nessun equivalente diretto alla copertura totale.",
+      "status": "custom-no-lamma-equivalent",
+      "notes": "Composita RGB custom derivata da copertura nuvolosa bassa, media e alta. Non equivalente alla copertura totale LaMMA; il colore codifica i tre livelli separatamente.",
       "alpha": {
         "formula": "max(low,mid,high)*2.1",
         "maximum": 210,
         "transparent_when": "all layer inputs invalid"
+      },
+      "palette_source": "Sardegna MeteoLive · RGB diagnostico derivato da copertura bassa/media/alta",
+      "channel_colors": {
+        "low": [
+          255,
+          0,
+          0
+        ],
+        "mid": [
+          0,
+          204,
+          0
+        ],
+        "high": [
+          0,
+          0,
+          255
+        ]
       }
     },
     "phase": {
       "mode": "categorical",
       "status": "derived-diagnostic",
-      "notes": "Categorie diagnostiche derivate dai contributi di pioggia, neve e graupel.",
-      "alpha": 210
+      "notes": "Classificazione diagnostica derivata dai contributi AROME di pioggia, neve e graupel; non è una categoria ufficiale LaMMA o Météo-France.",
+      "alpha": 210,
+      "palette_source": "Sardegna MeteoLive · diagnostica derivata dai campi AROME"
     },
     "precip_lamma_1h": {
       "mode": "discrete",
@@ -1919,6 +1960,385 @@
       "alpha": 210,
       "transparent_below": null,
       "legend_note": "Raffiche convertite da m/s a km/h; classi mostrate nella legenda LaMMA."
+    },
+    "temp_lamma_run_extrema": {
+      "mode": "discrete",
+      "status": "lamma-adapted",
+      "unit": "°C",
+      "source_product": "Temperatura a 2 m LaMMA · soglie applicate agli estremi min/max della corsa AROME",
+      "threshold_convention": "lower < value <= upper",
+      "underflow": [
+        0,
+        0,
+        127
+      ],
+      "overflow": [
+        160,
+        120,
+        110
+      ],
+      "intervals": [
+        [
+          -14,
+          -12,
+          [
+            0,
+            0,
+            192
+          ]
+        ],
+        [
+          -12,
+          -10,
+          [
+            20,
+            100,
+            210
+          ]
+        ],
+        [
+          -10,
+          -8,
+          [
+            40,
+            131,
+            240
+          ]
+        ],
+        [
+          -8,
+          -6,
+          [
+            80,
+            165,
+            245
+          ]
+        ],
+        [
+          -6,
+          -4,
+          [
+            120,
+            185,
+            250
+          ]
+        ],
+        [
+          -4,
+          -2,
+          [
+            150,
+            210,
+            250
+          ]
+        ],
+        [
+          -2,
+          0,
+          [
+            180,
+            240,
+            250
+          ]
+        ],
+        [
+          0,
+          2,
+          [
+            230,
+            255,
+            230
+          ]
+        ],
+        [
+          2,
+          4,
+          [
+            190,
+            250,
+            180
+          ]
+        ],
+        [
+          4,
+          6,
+          [
+            0,
+            206,
+            123
+          ]
+        ],
+        [
+          6,
+          8,
+          [
+            0,
+            170,
+            0
+          ]
+        ],
+        [
+          8,
+          10,
+          [
+            123,
+            206,
+            0
+          ]
+        ],
+        [
+          10,
+          12,
+          [
+            206,
+            231,
+            0
+          ]
+        ],
+        [
+          12,
+          14,
+          [
+            255,
+            255,
+            40
+          ]
+        ],
+        [
+          14,
+          16,
+          [
+            255,
+            206,
+            0
+          ]
+        ],
+        [
+          16,
+          18,
+          [
+            255,
+            156,
+            0
+          ]
+        ],
+        [
+          18,
+          20,
+          [
+            255,
+            99,
+            0
+          ]
+        ],
+        [
+          20,
+          22,
+          [
+            255,
+            0,
+            0
+          ]
+        ],
+        [
+          22,
+          24,
+          [
+            206,
+            0,
+            0
+          ]
+        ],
+        [
+          24,
+          26,
+          [
+            160,
+            0,
+            0
+          ]
+        ],
+        [
+          26,
+          28,
+          [
+            131,
+            0,
+            0
+          ]
+        ],
+        [
+          28,
+          30,
+          [
+            105,
+            0,
+            0
+          ]
+        ],
+        [
+          30,
+          32,
+          [
+            255,
+            130,
+            255
+          ]
+        ],
+        [
+          32,
+          34,
+          [
+            255,
+            0,
+            255
+          ]
+        ],
+        [
+          34,
+          36,
+          [
+            156,
+            0,
+            156
+          ]
+        ],
+        [
+          36,
+          38,
+          [
+            180,
+            181,
+            181
+          ]
+        ],
+        [
+          38,
+          40,
+          [
+            130,
+            131,
+            130
+          ]
+        ],
+        [
+          40,
+          42,
+          [
+            89,
+            53,
+            45
+          ]
+        ],
+        [
+          42,
+          44,
+          [
+            120,
+            80,
+            70
+          ]
+        ]
+      ],
+      "source_model": "WRF IFS 2.5 km",
+      "legend_note": "Scala a classi di 2°C adattata dalla temperatura LaMMA a 2 m; valore = estremo dall’inizio corsa AROME.",
+      "notes": "Adattamento cromatico: classi RGB e soglie della temperatura LaMMA a 2 m applicate a minima/massima dal run alla scadenza. LaMMA non è stata verificata con prodotti di estremi equivalenti."
+    },
+    "gust_lamma_run_max": {
+      "mode": "discrete",
+      "status": "lamma-adapted",
+      "unit": "km/h",
+      "source_product": "Raffica a 10 m LaMMA · soglie applicate al massimo cumulato nella corsa AROME",
+      "source_model": "WRF IFS 2.5 km",
+      "threshold_convention": "lower < value <= upper",
+      "intervals": [
+        [
+          0,
+          19,
+          [
+            240,
+            255,
+            255
+          ]
+        ],
+        [
+          19,
+          30,
+          [
+            0,
+            210,
+            120
+          ]
+        ],
+        [
+          30,
+          39,
+          [
+            0,
+            160,
+            0
+          ]
+        ],
+        [
+          39,
+          50,
+          [
+            225,
+            20,
+            0
+          ]
+        ],
+        [
+          50,
+          61,
+          [
+            165,
+            0,
+            0
+          ]
+        ],
+        [
+          61,
+          74,
+          [
+            255,
+            0,
+            255
+          ]
+        ],
+        [
+          74,
+          87,
+          [
+            255,
+            170,
+            255
+          ]
+        ],
+        [
+          87,
+          102,
+          [
+            255,
+            150,
+            0
+          ]
+        ]
+      ],
+      "underflow": [
+        245,
+        255,
+        255
+      ],
+      "overflow": [
+        249,
+        100,
+        1
+      ],
+      "alpha": 210,
+      "transparent_below": null,
+      "legend_note": "Classi della raffica LaMMA a 10 m adattate al massimo dall’inizio della corsa AROME.",
+      "notes": "Adattamento cromatico: classi della raffica LaMMA a 10 m applicate alla raffica massima cumulata dall’avvio della corsa AROME. LaMMA non è stata verificata con questo prodotto cumulativo."
     }
   },
   "parameters": {
@@ -1926,115 +2346,161 @@
       "label": "Temperatura a 2 m",
       "unit": "°C",
       "group": "AROME HD",
-      "scale": "temp_lamma_2m"
+      "scale": "temp_lamma_2m",
+      "palette_status": "lamma-verified",
+      "equivalence_note": "Prodotto equivalente diretto: temperatura a 2 m."
     },
     "tminrun": {
       "label": "Temperatura minima",
       "unit": "°C",
       "group": "AROME HD",
-      "scale": "temp"
+      "scale": "temp_lamma_run_extrema",
+      "accumulation_window": "Minimo dal lead 0 della corsa fino alla scadenza selezionata.",
+      "palette_status": "lamma-adapted",
+      "equivalence_note": "Adattamento dichiarato della scala T2m LaMMA; LaMMA non pubblica un prodotto di minimo run-equivalent nel selettore verificato."
     },
     "tmaxrun": {
       "label": "Temperatura massima",
       "unit": "°C",
       "group": "AROME HD",
-      "scale": "temp"
+      "scale": "temp_lamma_run_extrema",
+      "accumulation_window": "Massimo dal lead 0 della corsa fino alla scadenza selezionata.",
+      "palette_status": "lamma-adapted",
+      "equivalence_note": "Adattamento dichiarato della scala T2m LaMMA; LaMMA non pubblica un prodotto di massimo run-equivalent nel selettore verificato."
     },
     "windchill": {
       "label": "Wind chill",
       "unit": "°C",
       "group": "AROME HD",
-      "scale": "temp"
+      "scale": "temp",
+      "palette_status": "custom-no-lamma-equivalent",
+      "equivalence_note": "Indice apparente derivato; nessun prodotto wind-chill equivalente nel selettore LaMMA consultato."
     },
     "humidex": {
       "label": "Humidex",
       "unit": "indice",
       "group": "AROME HD",
-      "scale": "heat"
+      "scale": "heat",
+      "palette_status": "custom-no-lamma-equivalent",
+      "equivalence_note": "Indice Humidex; non presente tra i prodotti LaMMA consultati."
     },
     "td2m": {
       "label": "Punto di rugiada",
       "unit": "°C",
       "group": "AROME HD",
-      "scale": "temp"
+      "scale": "temp",
+      "palette_status": "custom-no-lamma-equivalent",
+      "equivalence_note": "Temperatura di rugiada a 2 m; non presente come prodotto selezionabile LaMMA consultato."
     },
     "rh2m": {
       "label": "Umidità relativa",
       "unit": "%",
       "group": "AROME HD",
-      "scale": "humidity_lamma_2m"
+      "scale": "humidity_lamma_2m",
+      "palette_status": "lamma-verified",
+      "equivalence_note": "Prodotto equivalente diretto: umidità relativa a 2 m."
     },
     "cape": {
       "label": "CAPE",
       "unit": "J/kg",
       "group": "AROME HD",
-      "scale": "cape_lamma"
+      "scale": "cape_lamma",
+      "palette_status": "lamma-verified",
+      "equivalence_note": "Prodotto equivalente diretto: CAPE."
     },
     "rain_1h": {
       "label": "Precipitazione oraria HD",
       "unit": "mm",
       "group": "AROME HD",
-      "scale": "precip_lamma_1h"
+      "scale": "precip_lamma_1h",
+      "accumulation_window": "Totale dei contributi liquidi, solidi e graupel nell’ora precedente (mm/1 h).",
+      "palette_status": "lamma-verified",
+      "equivalence_note": "Prodotto equivalente diretto: precipitazione accumulata nell’ora precedente."
     },
     "precip_phase": {
       "label": "Tipo di precipitazione",
       "unit": "categoria",
       "group": "AROME HD",
-      "scale": "phase"
+      "scale": "phase",
+      "palette_status": "derived-diagnostic",
+      "equivalence_note": "Classe derivata da pioggia/neve/graupel; diagnostica locale, non classificazione LaMMA."
     },
     "rain_acc": {
       "label": "Precipitazione cumulata HD",
       "unit": "mm",
       "group": "AROME HD",
-      "scale": "precip_total"
+      "scale": "precip_total",
+      "accumulation_window": "Precipitazione totale dall’inizio corsa fino alla scadenza selezionata; finestra variabile con il lead.",
+      "palette_status": "custom-no-lamma-equivalent",
+      "equivalence_note": "Accumulo AROME dalla partenza del run. LaMMA offre finestre fisse 1/3/6/12/24 h; la finestra variabile dal lead non è equivalente e non viene colorata con una scala 24 h."
     },
     "snow_1h": {
       "label": "Neve oraria HD",
       "unit": "mm eq.",
       "group": "AROME HD",
-      "scale": "snow"
+      "scale": "snow",
+      "accumulation_window": "Neve equivalente nell’ora precedente, calcolata come differenza tra accumuli consecutivi.",
+      "palette_status": "custom-no-lamma-equivalent",
+      "equivalence_note": "Neve equivalente sull’ora precedente; LaMMA pubblica accumuli neve su 6 e 24 h, non una finestra oraria equivalente."
     },
     "snow_acc": {
       "label": "Neve cumulata HD",
       "unit": "mm eq.",
       "group": "AROME HD",
-      "scale": "snow_total"
+      "scale": "snow_total",
+      "accumulation_window": "Neve equivalente dall’inizio corsa fino alla scadenza selezionata; finestra variabile con il lead.",
+      "palette_status": "custom-no-lamma-equivalent",
+      "equivalence_note": "Neve equivalente dall’inizio del run, finestra variabile; LaMMA offre accumuli fissi 6 e 24 h."
     },
     "frozen_acc": {
       "label": "Neve + graupel cumulati HD",
       "unit": "mm eq.",
       "group": "AROME HD",
-      "scale": "snow_total"
+      "scale": "snow_total",
+      "accumulation_window": "Neve + graupel equivalenti dall’inizio corsa fino alla scadenza selezionata; finestra variabile con il lead.",
+      "palette_status": "custom-no-lamma-equivalent",
+      "equivalence_note": "Somma neve + graupel dal run; LaMMA non fornisce prodotto equivalente con la stessa componente e finestra."
     },
     "wind10": {
       "label": "Vento a 10 m",
       "unit": "km/h",
       "group": "AROME HD",
-      "scale": "wind_lamma_10m"
+      "scale": "wind_lamma_10m",
+      "palette_status": "lamma-verified",
+      "equivalence_note": "Prodotto equivalente diretto: velocità del vento a 10 m; m/s convertiti in km/h per la classificazione."
     },
     "gust10": {
       "label": "Raffiche a 10 m",
       "unit": "km/h",
       "group": "AROME HD",
-      "scale": "gust_lamma_10m"
+      "scale": "gust_lamma_10m",
+      "palette_status": "lamma-verified",
+      "equivalence_note": "Prodotto equivalente diretto: raffica a 10 m; m/s convertiti in km/h per la classificazione."
     },
     "gustmaxrun": {
       "label": "Raffica massima a 10 m",
       "unit": "km/h",
       "group": "AROME HD",
-      "scale": "gust"
+      "scale": "gust_lamma_run_max",
+      "accumulation_window": "Massimo raffica dalla partenza della corsa fino alla scadenza selezionata.",
+      "palette_status": "lamma-adapted",
+      "equivalence_note": "Adattamento della classificazione raffica a 10 m LaMMA al massimo accumulato dalla partenza del run; non equivale alla raffica istantanea."
     },
     "cloud_layers": {
       "label": "Nuvolosità",
       "unit": "%",
       "group": "AROME HD",
-      "scale": "cloud_layers"
+      "scale": "cloud_layers",
+      "palette_status": "custom-no-lamma-equivalent",
+      "equivalence_note": "Composita RGB di nubi basse, medie e alte; LaMMA seleziona copertura nuvolosa totale, quantità fisica diversa."
     },
     "sim_ir": {
       "label": "Satellite infrarosso simulato HD",
       "unit": "°C",
       "group": "AROME HD",
-      "scale": "ir"
+      "scale": "ir",
+      "palette_status": "custom-no-lamma-equivalent",
+      "equivalence_note": "Infrarosso simulato AROME; LaMMA non pubblica un prodotto modellistico di infrarosso simulato nel selettore consultato."
     }
   },
   "phase_colors": {
@@ -2067,14 +2533,21 @@
       "rh2m": "LaMMA MOLOCH IFS 1.5 km, 2m relative humidity.",
       "wind10": "LaMMA WRF IFS 2.5 km, 10m wind Beaufort legend; AROME vector speed converted m/s to km/h.",
       "gust10": "LaMMA WRF IFS 2.5 km, 10m wind gust Beaufort legend; AROME gust converted m/s to km/h.",
-      "cape": "LaMMA MOLOCH IFS 1.5 km CAPE."
+      "cape": "LaMMA MOLOCH IFS 1.5 km CAPE.",
+      "tminrun/tmaxrun": "Adaptation only: reuse the verified LaMMA T2m classes for forecast-run extrema; not a direct LaMMA product match.",
+      "gustmaxrun": "Adaptation only: reuse verified LaMMA 10m gust classes for the run maximum; not a direct match to instantaneous 10m gust."
     },
     "exceptions": [
-      "tminrun/tmaxrun are run extrema, not LaMMA point-in-time T2m maps.",
-      "td2m has no directly equivalent LaMMA map verified.",
-      "Cumulative AROME precipitation and snow accumulations use forecast-run accumulation windows that do not match LaMMA fixed 6/24h products.",
-      "Upper-air temperature, upper-air wind and humidity levels, freezing height, reflectivity and simulated IR do not have a directly matching configured AROME field/product in the verified AROME manifest.",
-      "Cloud cover layer RGB, wind chill, humidex, precipitation phase and snow/graupel diagnostics have no direct LaMMA equivalent."
+      "Indice apparente derivato; nessun prodotto wind-chill equivalente nel selettore LaMMA consultato.",
+      "Indice Humidex; non presente tra i prodotti LaMMA consultati.",
+      "Temperatura di rugiada a 2 m; non presente come prodotto selezionabile LaMMA consultato.",
+      "Classe derivata da pioggia/neve/graupel; diagnostica locale, non classificazione LaMMA.",
+      "Accumulo AROME dalla partenza del run. LaMMA offre finestre fisse 1/3/6/12/24 h; la finestra variabile dal lead non è equivalente e non viene colorata con una scala 24 h.",
+      "Neve equivalente sull’ora precedente; LaMMA pubblica accumuli neve su 6 e 24 h, non una finestra oraria equivalente.",
+      "Neve equivalente dall’inizio del run, finestra variabile; LaMMA offre accumuli fissi 6 e 24 h.",
+      "Somma neve + graupel dal run; LaMMA non fornisce prodotto equivalente con la stessa componente e finestra.",
+      "Composita RGB di nubi basse, medie e alte; LaMMA seleziona copertura nuvolosa totale, quantità fisica diversa.",
+      "Infrarosso simulato AROME; LaMMA non pubblica un prodotto modellistico di infrarosso simulato nel selettore consultato."
     ]
   }
 }
