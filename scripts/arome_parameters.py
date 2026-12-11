@@ -208,7 +208,10 @@ class Renderer:
             scale=SCALES[p["scale"]]
             result[name]={**p,
                 "mode":scale.get("mode"),
-                "palette_status":scale.get("status"),
+                # Palette provenance belongs to the parameter/product, not just
+                # the shared color table. A derived field can reuse a verified
+                # LaMMA color scale without becoming a LaMMA-equivalent product.
+                "palette_status":p.get("palette_status",scale.get("status")),
                 "stops":scale.get("stops",[]),
                 "classes":scale.get("intervals",[]),
                 "underflow_color":scale.get("underflow"),

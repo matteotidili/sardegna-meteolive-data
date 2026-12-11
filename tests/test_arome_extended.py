@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
-from arome_parameters import PARAMETERS, Renderer, STOPS, palette_image, _mask_grib_missing_values
+from arome_parameters import PARAMETERS, Renderer, SCALES, STOPS, palette_image, _mask_grib_missing_values
 from update_arome_hd import PALETTE
 
 
@@ -21,10 +21,10 @@ class AromeExtendedTests(unittest.TestCase):
         self.assertNotIn("pressure_sfc", PARAMETERS)
         self.assertNotIn("winddir10", PARAMETERS)
         self.assertNotIn("sim_refl", PARAMETERS)
-        self.assertEqual(STOPS["precip_total"][-1][0], 500)
+        self.assertEqual(SCALES["precip_total"]["intervals"][-1][1], 500)
         self.assertEqual([x for x, _ in STOPS["temp"]], [-15,-10,-7,-5,-3,-1,0,2,4,6,8,10,15,18,20,25,30,35,37,40,42.5,45,48,50])
-        # La precipitazione oraria usa classi discrete LaMMA, distinta
-        # dalla scala continua fissa del cumulato dall'inizio della corsa.
+        # La precipitazione oraria usa classi discrete LaMMA; il cumulato run
+        # usa classi fisse adattate alle 51 ore, non la scala oraria invariata.
         self.assertEqual(tuple(PALETTE[0][0:2]), (0, 0.4))
         self.assertEqual(tuple(PALETTE[-1][0:2]), (300, 350))
         self.assertEqual(PARAMETERS["rain_1h"]["scale"], "precip_lamma_1h")
@@ -51,7 +51,11 @@ class AromeExtendedTests(unittest.TestCase):
                 with Image.open(path) as image:
                     self.assertEqual(image.size, (3, 2))
                     self.assertEqual(image.mode, "RGBA")
-                    if key in ("rain_acc", "rain_1h"):
+                    actual = np.asarray(image).copy()
+                expected_image = np.asarray(palette_image(products[key], PARAMETERS[key]["scale"]))
+                np.testing.assert_array_equal(actual, expected_image, err_msg=key)
+                if key in ("rain_acc", "rain_1h"):
+                    with Image.open(path) as image:
                         self.assertGreater(image.getpixel((1, 0))[3], 0, key)
 
     def test_cloud_layer_rgb_composite_and_distinct_snow_palette(self):
@@ -60,7 +64,8 @@ class AromeExtendedTests(unittest.TestCase):
         self.assertGreater(r, 0)
         self.assertEqual((g, b), (0, 0))
         self.assertGreater(alpha, 0)
-        self.assertNotEqual(STOPS["snow"], STOPS["precip"])
+        self.assertEqual(SCALES["snow"]["mode"], "discrete")
+        self.assertNotEqual(SCALES["snow"]["intervals"], SCALES["precip_total"]["intervals"])
 
     def test_grib_missing_mask_preserves_pressure_in_pascals(self):
         values = np.array([[98066.2, 9999.0, np.nan]], dtype=np.float32)

@@ -139,6 +139,13 @@ def parse_cycle(value):
         raise ValueError("AROME_RUN_TIME deve identificare una corsa AROME (00Z, 03Z, ..., 21Z)")
     return candidate
 
+def newer_than_published_complete(candidate, complete_manifest):
+    """Palette releases apply only to new cycles, never recolor published runs."""
+    if not complete_manifest or not complete_manifest.get("run_time"):
+        return True
+    published=parse_cycle(str(complete_manifest["run_time"]))
+    return candidate > published
+
 def run():
     requested=os.environ.get("AROME_RUN_TIME","").strip()
     existing={}
@@ -149,20 +156,11 @@ def run():
     if COMPLETE_META.exists():
         complete_manifest=json.loads(COMPLETE_META.read_text(encoding="utf-8"))
 
-    # Rebuild the latest complete cycle before accepting newer partial cycles.
-    # This prevents old-color rasters from remaining visible in forecast-complete.json.
-    if (not requested and complete_manifest
-            and complete_manifest.get("palette_version") != PALETTE_VERSION):
-        requested=str(complete_manifest["run_time"])
-        print("Rigenero atomicamente la corsa completa per la palette",PALETTE_VERSION,requested,flush=True)
-
     if requested:
         cycle=parse_cycle(requested)
-        if complete_manifest:
-            complete_time=dt.datetime.fromisoformat(str(complete_manifest["run_time"]).replace("Z","+00:00")).astimezone(dt.timezone.utc)
-            if cycle<complete_time:
-                print("Corsa richiesta precedente all'ultima completa; nessuna sovrascrittura:",iso(cycle),flush=True)
-                return
+        if not newer_than_published_complete(cycle,complete_manifest):
+            print("Corsa richiesta non più recente dell'ultima completa; mantengo raster e manifest pubblicati:",iso(cycle),flush=True)
+            return
 
         run_id=iso(cycle).replace("-","").replace(":","").replace("Z","Z")
         STAGING.mkdir(parents=True,exist_ok=True)
@@ -188,6 +186,12 @@ def run():
             raise RuntimeError(f"La corsa AROME richiesta {iso(cycle)} non ha H+1 completo in SP1/SP2/SP3")
     else:
         cycle=latest_cycle()
+        if cycle is not None and not newer_than_published_complete(cycle,complete_manifest):
+            if complete_manifest.get("palette_version") != PALETTE_VERSION:
+                print("Palette aggiornata; attendo una nuova corsa AROME per applicarla. La corsa completa pubblicata resta invariata.",flush=True)
+            else:
+                print("Nessuna nuova corsa AROME rispetto a quella completa pubblicata; nessuna rielaborazione.",flush=True)
+            return
         run_id=iso(cycle).replace("-","").replace(":","").replace("Z","Z") if cycle else ""
         stage_path=STAGING/f"{run_id}.json" if run_id else None
         if cycle and current_manifest and current_manifest.get("publication_status")=="partial":

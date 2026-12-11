@@ -20,6 +20,7 @@ except ImportError:
         codes_grib_new_from_file=None, codes_release=None,
         codes_get=None, codes_get_values=None)
 import arome_parameters as palettes
+import update_arome_hd as updater
 
 
 class AromePaletteTests(unittest.TestCase):
@@ -75,6 +76,20 @@ class AromePaletteTests(unittest.TestCase):
         self.assertEqual(entry["overflow_color"], scale["overflow"])
         self.assertEqual(entry["palette_status"], "lamma-verified")
 
+    def test_all_nineteen_manifest_products_expose_the_renderer_scale_and_provenance(self):
+        renderer = palettes.Renderer(".")
+        manifest = renderer.manifest()
+        self.assertEqual(len(manifest), 19)
+        self.assertEqual(palettes.PALETTE_VERSION, "2026.12.11.2")
+        for key, product in manifest.items():
+            with self.subTest(parameter=key):
+                scale = palettes.SCALES[product["scale"]]
+                self.assertEqual(product["mode"], scale["mode"])
+                self.assertEqual(product["classes"], scale.get("intervals", []))
+                self.assertEqual(product["stops"], scale.get("stops", []))
+                self.assertEqual(product["palette_status"], palettes.PARAMETERS[key]["palette_status"])
+                self.assertTrue(product["scale_metadata"].get("palette_source"))
+
     def test_written_webp_keeps_palette_bytes_without_lossy_shift(self):
         values = np.asarray([[-14, -12, 44, 45]], dtype=np.float32)
         with tempfile.TemporaryDirectory() as directory:
@@ -87,6 +102,61 @@ class AromePaletteTests(unittest.TestCase):
                 pixels = np.asarray(actual)
         expected = np.asarray(palettes.palette_image(values, "temp_lamma_2m"))
         np.testing.assert_array_equal(pixels, expected)
+
+    def test_derived_thermal_products_share_t2m_classes_without_false_equivalence(self):
+        scale = palettes.SCALES[palettes.PARAMETERS["t2m"]["scale"]]
+        for parameter in ("tminrun", "tmaxrun", "windchill", "td2m"):
+            with self.subTest(parameter=parameter):
+                product = palettes.PARAMETERS[parameter]
+                self.assertEqual(product["scale"], "temp_derived_lamma")
+                self.assertEqual(product["palette_status"], "lamma-adapted")
+                derived = palettes.SCALES[product["scale"]]
+                self.assertEqual(derived["intervals"], scale["intervals"])
+                self.assertEqual(derived["underflow"], scale["underflow"])
+                self.assertEqual(derived["overflow"], scale["overflow"])
+                manifest = palettes.Renderer(".").manifest()[parameter]
+                self.assertEqual(manifest["palette_status"], "lamma-adapted")
+
+    def test_run_precipitation_uses_fixed_adapted_classes_and_transparent_dry_areas(self):
+        scale = palettes.SCALES["precip_total"]
+        self.assertEqual(scale["mode"], "discrete")
+        self.assertEqual(scale["status"], "lamma-adapted")
+        self.assertEqual(scale["transparent_below"], 0.1)
+        self.assertEqual(palettes.PARAMETERS["rain_acc"]["scale"], "precip_total")
+        values = np.asarray([[0.0, 0.099, 0.1, 1, 500, 700]], dtype=np.float32)
+        pixels = np.asarray(palettes.palette_image(values, "precip_total"))[0]
+        self.assertEqual(int(pixels[0, 3]), 0)
+        self.assertEqual(int(pixels[1, 3]), 0)
+        self.assertEqual(pixels[2, :3].tolist(), scale["intervals"][0][2])
+        self.assertEqual(pixels[3, :3].tolist(), scale["intervals"][1][2])
+        self.assertEqual(pixels[4, :3].tolist(), scale["intervals"][-1][2])
+        self.assertEqual(pixels[5, :3].tolist(), scale["overflow"])
+
+    def test_snow_scales_are_distinct_water_equivalent_and_frozen_uses_accumulated_scale(self):
+        hourly = palettes.SCALES["snow"]
+        cumulative = palettes.SCALES["snow_total"]
+        self.assertEqual(hourly["mode"], "discrete")
+        self.assertEqual(cumulative["mode"], "discrete")
+        self.assertNotEqual(hourly["intervals"], cumulative["intervals"])
+        self.assertEqual(palettes.PARAMETERS["snow_1h"]["unit"], "mm eq.")
+        self.assertEqual(palettes.PARAMETERS["snow_acc"]["unit"], "mm eq.")
+        self.assertEqual(palettes.PARAMETERS["frozen_acc"]["scale"], "snow_total")
+        self.assertIn("kg m**-2", cumulative["notes"])
+        values = np.asarray([[0.05, 0.1, 5, 600]], dtype=np.float32)
+        pixels = np.asarray(palettes.palette_image(values, "snow_total"))[0]
+        self.assertEqual(int(pixels[0, 3]), 0)
+        self.assertEqual(int(pixels[1, 3]), 210)
+        self.assertEqual(pixels[2, :3].tolist(), cumulative["intervals"][3][2])
+        self.assertEqual(pixels[3, :3].tolist(), cumulative["overflow"])
+
+    def test_palette_update_never_recolors_the_published_complete_cycle(self):
+        published = {"run_time": "2026-12-10T18:00:00Z", "palette_version": "2026.12.10.2"}
+        same = updater.parse_cycle("2026-12-10T18:00:00Z")
+        earlier = updater.parse_cycle("2026-12-10T12:00:00Z")
+        newer = updater.parse_cycle("2026-12-11T00:00:00Z")
+        self.assertFalse(updater.newer_than_published_complete(same, published))
+        self.assertFalse(updater.newer_than_published_complete(earlier, published))
+        self.assertTrue(updater.newer_than_published_complete(newer, published))
 
 
 if __name__ == "__main__":
