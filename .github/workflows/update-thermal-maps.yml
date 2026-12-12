@@ -40,16 +40,25 @@ jobs:
         run: python -m pip install -r scripts/thermal_maps/requirements.txt
       - name: Test del generatore termico
         run: python -m unittest discover -s tests -p 'test_thermal_maps.py' -v
-      - name: Genera mappe dai dataset già pubblicati
-        run: python scripts/thermal_maps/build.py
-      - name: Pubblica soltanto se le osservazioni sono cambiate
+      - name: Genera e pubblica contro l'ultima versione disponibile
         run: |
-          if [ -z "$(git status --porcelain --untracked-files=all -- data/thermal)" ]; then
-            echo 'Nessuna variazione utile nei dati termici.'
-            exit 0
-          fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add data/thermal
-          git commit -m 'Update observational thermal analysis'
-          git push
+          for attempt in 1 2 3 4 5; do
+            git fetch --quiet origin main
+            git reset --hard origin/main --quiet
+            python scripts/thermal_maps/build.py
+            if [ -z "$(git status --porcelain --untracked-files=all -- data/thermal)" ]; then
+              echo 'Nessuna variazione utile nei dati termici.'
+              exit 0
+            fi
+            git add data/thermal
+            git commit -m 'Update observational thermal analysis' --quiet
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            echo "Conflitto di pubblicazione (tentativo $attempt); rigenero sulla versione remota più recente."
+            sleep $((attempt * 5))
+          done
+          echo 'Pubblicazione termica non riuscita dopo 5 tentativi.'
+          exit 1
