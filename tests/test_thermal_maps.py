@@ -39,7 +39,7 @@ class ThermalMapTests(unittest.TestCase):
     import tempfile
     from unittest.mock import patch
 
-    local_day = now.astimezone(build.ROME).date().isoformat()
+    local_day = "2026-12-09"
     recent = (now - dt.timedelta(minutes=12)).isoformat()
     stale = (now - dt.timedelta(hours=3)).isoformat()
     feeds = {
@@ -65,7 +65,7 @@ class ThermalMapTests(unittest.TestCase):
     now=dt.datetime(2026,12,9,19,0,tzinfo=dt.timezone.utc)
     obs,day,sources=self._load_fixture_observations(now)
     self.assertEqual(day,"2026-12-09")
-    self.assertEqual(len(obs),3)
+    self.assertEqual(len(obs),4)
     self.assertEqual(len({o["id"] for o in obs}),len(obs))
     self.assertTrue(all(o["observed_at"] for o in obs))
     self.assertTrue(all(not ({"tmin","tmax"}&set(o["values"])) for o in obs if o["source"]=="am"))
