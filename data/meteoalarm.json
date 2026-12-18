@@ -5,68 +5,68 @@
     {
       "country": "Italia",
       "status": "ok",
-      "checked_at": "2026-12-17T23:16:35.062035Z",
-      "feed_updated": "2026-12-17T23:05:50.017681Z"
+      "checked_at": "2026-12-18T02:22:33.154852Z",
+      "feed_updated": "2026-12-18T02:05:46.211681Z"
     },
     {
       "country": "Spagna",
       "status": "ok",
-      "checked_at": "2026-12-17T23:16:35.850197Z",
-      "feed_updated": "2026-12-17T23:05:09.130231Z"
+      "checked_at": "2026-12-18T02:22:33.593782Z",
+      "feed_updated": "2026-12-18T02:05:14.186726Z"
     },
     {
       "country": "Francia",
       "status": "ok",
-      "checked_at": "2026-12-17T23:16:35.087983Z",
-      "feed_updated": "2026-12-17T23:05:44.562287Z"
+      "checked_at": "2026-12-18T02:22:33.063256Z",
+      "feed_updated": "2026-12-18T02:05:40.032703Z"
     },
     {
       "country": "Slovenia",
       "status": "ok",
-      "checked_at": "2026-12-17T23:16:35.853880Z",
-      "feed_updated": "2026-12-17T23:05:58.479584Z"
+      "checked_at": "2026-12-18T02:22:33.680799Z",
+      "feed_updated": "2026-12-18T02:05:06.873560Z"
     },
     {
       "country": "Croazia",
       "status": "ok",
-      "checked_at": "2026-12-17T23:16:36.079690Z",
-      "feed_updated": "2026-12-17T23:05:57.361428Z"
+      "checked_at": "2026-12-18T02:22:33.892475Z",
+      "feed_updated": "2026-12-18T02:05:03.404982Z"
     },
     {
       "country": "Bosnia ed Erzegovina",
       "status": "ok",
-      "checked_at": "2026-12-17T23:16:36.854955Z",
-      "feed_updated": "2026-12-17T23:05:50.819295Z"
+      "checked_at": "2026-12-18T02:22:34.414431Z",
+      "feed_updated": "2026-12-18T02:05:47.689814Z"
     },
     {
       "country": "Montenegro",
       "status": "ok",
-      "checked_at": "2026-12-17T23:16:36.599429Z",
-      "feed_updated": "2026-12-17T23:05:03.282409Z"
+      "checked_at": "2026-12-18T02:22:34.275929Z",
+      "feed_updated": "2026-12-18T02:05:06.357577Z"
     },
     {
       "country": "Grecia",
       "status": "ok",
-      "checked_at": "2026-12-17T23:16:36.598079Z",
-      "feed_updated": "2026-12-17T23:05:06.803308Z"
+      "checked_at": "2026-12-18T02:22:34.305066Z",
+      "feed_updated": "2026-12-18T02:05:09.183425Z"
     },
     {
       "country": "Malta",
       "status": "ok",
-      "checked_at": "2026-12-17T23:16:37.257843Z",
-      "feed_updated": "2026-12-17T23:05:01.578655Z"
+      "checked_at": "2026-12-18T02:22:35.421861Z",
+      "feed_updated": "2026-12-18T02:05:03.491964Z"
     },
     {
       "country": "Cipro",
       "status": "ok",
-      "checked_at": "2026-12-17T23:16:37.272023Z",
-      "feed_updated": "2026-12-17T23:05:41.697286Z"
+      "checked_at": "2026-12-18T02:22:35.416698Z",
+      "feed_updated": "2026-12-18T02:05:01.809774Z"
     },
     {
       "country": "Israele",
       "status": "ok",
-      "checked_at": "2026-12-17T23:16:38.273137Z",
-      "feed_updated": "2026-12-17T23:05:02.153214Z"
+      "checked_at": "2026-12-18T02:22:35.931987Z",
+      "feed_updated": "2026-12-18T02:05:04.526055Z"
     }
   ],
   "uncovered": [
@@ -30828,11 +30828,11 @@
     "geometrie metadata: HTTPError"
   ],
   "feed_url": "https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-italy",
-  "generated_at": "2026-12-17T23:16:40.385735Z",
-  "feed_updated": "2026-12-17T23:05:58.479584Z",
-  "warning_count": 277,
-  "active_count": 60,
-  "upcoming_count": 217,
+  "generated_at": "2026-12-18T02:22:37.765764Z",
+  "feed_updated": "2026-12-18T02:05:47.689814Z",
+  "warning_count": 274,
+  "active_count": 79,
+  "upcoming_count": 195,
   "max_level": 3,
   "active_max_level": 3,
   "upcoming_max_level": 4,
@@ -32004,36 +32004,6 @@
       "country_code": "spain"
     },
     {
-      "id": "2.49.0.0.380.3.IT.261217114632.035",
-      "status": "active",
-      "sent": "2026-12-17T10:46:32Z",
-      "effective": "2026-12-17T09:00:00Z",
-      "onset": "2026-12-17T09:00:00Z",
-      "expires": "2026-12-17T23:59:00Z",
-      "event": "Yellow Rain Warning",
-      "headline": "",
-      "description": "",
-      "instruction": "",
-      "severity": "Moderate",
-      "urgency": "Future",
-      "certainty": "Likely",
-      "awareness_level": "",
-      "awareness_type": "",
-      "level": 2,
-      "level_name": "giallo",
-      "type_code": null,
-      "type_name": "Pioggia",
-      "area_desc": "Piemonte",
-      "emma_id": "IT005",
-      "geometry": null,
-      "radius_km": null,
-      "cap_url": "https://feeds.meteoalarm.org/api/v1/warnings/feeds-italy/338614e4-b5a1-44cf-b922-2e18738eb9f4",
-      "source_web": "",
-      "sender_name": "",
-      "country": "Italia",
-      "country_code": "italy"
-    },
-    {
       "id": "2.49.0.0.380.3.IT.261217114632.055",
       "status": "active",
       "sent": "2026-12-17T10:46:32Z",
@@ -32298,66 +32268,6 @@
       "geometry": null,
       "radius_km": null,
       "cap_url": "https://feeds.meteoalarm.org/api/v1/warnings/feeds-italy/5be7f51a-3e76-4697-80f7-c4d42c38c126",
-      "source_web": "",
-      "sender_name": "",
-      "country": "Italia",
-      "country_code": "italy"
-    },
-    {
-      "id": "2.49.0.0.380.3.IT.261217114632.084",
-      "status": "active",
-      "sent": "2026-12-17T10:46:33Z",
-      "effective": "2026-12-17T18:00:00Z",
-      "onset": "2026-12-17T18:00:00Z",
-      "expires": "2026-12-17T23:59:00Z",
-      "event": "Yellow Wind Warning",
-      "headline": "",
-      "description": "",
-      "instruction": "",
-      "severity": "Moderate",
-      "urgency": "Future",
-      "certainty": "Likely",
-      "awareness_level": "",
-      "awareness_type": "",
-      "level": 2,
-      "level_name": "giallo",
-      "type_code": null,
-      "type_name": "Vento",
-      "area_desc": "Sicilia",
-      "emma_id": "IT018",
-      "geometry": null,
-      "radius_km": null,
-      "cap_url": "https://feeds.meteoalarm.org/api/v1/warnings/feeds-italy/ec04e210-48c2-400b-88ed-5200cc4d5497",
-      "source_web": "",
-      "sender_name": "",
-      "country": "Italia",
-      "country_code": "italy"
-    },
-    {
-      "id": "2.49.0.0.380.3.IT.261217114632.061",
-      "status": "active",
-      "sent": "2026-12-17T10:46:32Z",
-      "effective": "2026-12-17T18:00:00Z",
-      "onset": "2026-12-17T18:00:00Z",
-      "expires": "2026-12-17T23:59:00Z",
-      "event": "Yellow Wind Warning",
-      "headline": "",
-      "description": "",
-      "instruction": "",
-      "severity": "Moderate",
-      "urgency": "Future",
-      "certainty": "Likely",
-      "awareness_level": "",
-      "awareness_type": "",
-      "level": 2,
-      "level_name": "giallo",
-      "type_code": null,
-      "type_name": "Vento",
-      "area_desc": "Toscana",
-      "emma_id": "IT009",
-      "geometry": null,
-      "radius_km": null,
-      "cap_url": "https://feeds.meteoalarm.org/api/v1/warnings/feeds-italy/513e85ff-a265-49e1-b3c4-a35cab8cbba2",
       "source_web": "",
       "sender_name": "",
       "country": "Italia",
@@ -34717,7 +34627,7 @@
     },
     {
       "id": "2.49.0.0.380.3.IT.261217114632.078",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T10:46:33Z",
       "effective": "2026-12-18T00:00:00Z",
       "onset": "2026-12-18T00:00:00Z",
@@ -34747,7 +34657,7 @@
     },
     {
       "id": "2.49.0.0.380.3.IT.261217114632.045",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T10:46:32Z",
       "effective": "2026-12-18T00:00:00Z",
       "onset": "2026-12-18T00:00:00Z",
@@ -34777,7 +34687,7 @@
     },
     {
       "id": "2.49.0.0.380.3.IT.261217114632.070",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T10:46:32Z",
       "effective": "2026-12-18T00:00:00Z",
       "onset": "2026-12-18T00:00:00Z",
@@ -34807,7 +34717,7 @@
     },
     {
       "id": "2.49.0.0.380.3.IT.261217114632.071",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T10:46:32Z",
       "effective": "2026-12-18T00:00:00Z",
       "onset": "2026-12-18T00:00:00Z",
@@ -34837,7 +34747,7 @@
     },
     {
       "id": "2.49.0.0.380.3.IT.261217114632.041",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T10:46:32Z",
       "effective": "2026-12-18T00:00:00Z",
       "onset": "2026-12-18T00:00:00Z",
@@ -34867,7 +34777,7 @@
     },
     {
       "id": "2.49.0.0.380.3.IT.261217114632.040",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T10:46:32Z",
       "effective": "2026-12-18T00:00:00Z",
       "onset": "2026-12-18T00:00:00Z",
@@ -34897,7 +34807,7 @@
     },
     {
       "id": "2.49.0.0.380.3.IT.261217114632.064",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T10:46:32Z",
       "effective": "2026-12-18T00:00:00Z",
       "onset": "2026-12-18T00:00:00Z",
@@ -34927,7 +34837,7 @@
     },
     {
       "id": "2.49.0.0.380.3.IT.261217114632.037",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T10:46:32Z",
       "effective": "2026-12-18T00:00:00Z",
       "onset": "2026-12-18T00:00:00Z",
@@ -34957,7 +34867,7 @@
     },
     {
       "id": "2.49.0.0.380.3.IT.261217114632.038",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T10:46:32Z",
       "effective": "2026-12-18T00:00:00Z",
       "onset": "2026-12-18T00:00:00Z",
@@ -34987,7 +34897,7 @@
     },
     {
       "id": "2.49.0.0.380.3.IT.261217114632.036",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T10:46:32Z",
       "effective": "2026-12-18T00:00:00Z",
       "onset": "2026-12-18T00:00:00Z",
@@ -35017,7 +34927,7 @@
     },
     {
       "id": "2.49.0.0.380.3.IT.261217114632.062",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T10:46:32Z",
       "effective": "2026-12-18T00:00:00Z",
       "onset": "2026-12-18T00:00:00Z",
@@ -35047,7 +34957,7 @@
     },
     {
       "id": "2.49.0.0.380.3.IT.261217114632.043",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T10:46:32Z",
       "effective": "2026-12-18T00:00:00Z",
       "onset": "2026-12-18T00:00:00Z",
@@ -35077,7 +34987,7 @@
     },
     {
       "id": "2.49.0.0.380.3.IT.261217114632.067",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T10:46:32Z",
       "effective": "2026-12-18T00:00:00Z",
       "onset": "2026-12-18T00:00:00Z",
@@ -35107,7 +35017,7 @@
     },
     {
       "id": "2.49.0.0.380.3.IT.261217114632.066",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T10:46:32Z",
       "effective": "2026-12-18T00:00:00Z",
       "onset": "2026-12-18T00:00:00Z",
@@ -35137,7 +35047,7 @@
     },
     {
       "id": "2.49.0.0.380.3.IT.261217114632.048",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T10:46:32Z",
       "effective": "2026-12-18T00:00:00Z",
       "onset": "2026-12-18T00:00:00Z",
@@ -35167,7 +35077,7 @@
     },
     {
       "id": "2.49.0.0.380.3.IT.261217114632.049",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T10:46:32Z",
       "effective": "2026-12-18T00:00:00Z",
       "onset": "2026-12-18T00:00:00Z",
@@ -35197,7 +35107,7 @@
     },
     {
       "id": "2.49.0.0.724.0.ES.261217103010.633301COCO182303410",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T10:30:10Z",
       "effective": "2026-12-17T10:27:41Z",
       "onset": "2026-12-18T02:00:00Z",
@@ -35227,7 +35137,7 @@
     },
     {
       "id": "2.49.0.0.724.0.ES.261217103010.633302COCO182303410",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T10:30:10Z",
       "effective": "2026-12-17T10:27:41Z",
       "onset": "2026-12-18T02:00:00Z",
@@ -35257,7 +35167,7 @@
     },
     {
       "id": "2.49.0.0.724.0.ES.261217104608.622201NENV181404368",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T10:46:08Z",
       "effective": "2026-12-17T10:42:54Z",
       "onset": "2026-12-18T02:00:00Z",
@@ -35287,7 +35197,7 @@
     },
     {
       "id": "2.49.0.0.724.0.ES.261217095809.681602NENV180901489",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T09:58:09Z",
       "effective": "2026-12-17T09:56:17Z",
       "onset": "2026-12-18T02:00:00Z",
@@ -35317,7 +35227,7 @@
     },
     {
       "id": "2.49.0.0.724.0.ES.261217095809.681901NENV180901489",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T09:58:09Z",
       "effective": "2026-12-17T09:56:17Z",
       "onset": "2026-12-18T02:00:00Z",
@@ -35347,7 +35257,7 @@
     },
     {
       "id": "2.49.0.0.191.0.HR.261217094632_0_012_yellow_HR025",
-      "status": "upcoming",
+      "status": "active",
       "sent": "2026-12-17T08:46:32Z",
       "effective": "2026-12-17T08:46:32Z",
       "onset": "2026-12-18T02:00:00Z",
