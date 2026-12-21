@@ -324,7 +324,7 @@ def rolling_metadata(variable, observed):
             "period_start": stamp(observed - dt.timedelta(hours=hours))}
 
 
-def read_continuous(soup, code, sensor, fetched, expected=None):
+def counter_windows(soup, code, sensor, fetched, reference=None):
     """Difference the source cumulative series at exact elapsed-hour boundaries."""
     fields = table_fields(soup)
     if fields.get("codicestazione", fields.get("codicestatione")) != code or fields.get("codicesensore") != sensor:
@@ -338,42 +338,62 @@ def read_continuous(soup, code, sensor, fetched, expected=None):
         points = json.loads("[" + raw + "]")
         end_local = dt.datetime.fromisoformat(points[-1][0])
         latest = parse_time(end_local.strftime("%d-%m-%Y %H:%M"), fetched)
-        observed = parse_iso(expected["observed_at"]) if expected else latest
+        observed = parse_iso(reference["observed_at"]) if reference else latest
         if not observed or observed > latest or observed.second or observed.microsecond:
             raise ValueError("Riferimento temporale della serie CEDOC incoerente")
-        start = (observed - dt.timedelta(hours=96)).astimezone(TZ)
-        if start.utcoffset() != observed.astimezone(TZ).utcoffset():
-            raise ValueError("Finestra CEDOC attraverso il cambio dell'ora locale")
-        start_key = start.strftime("%Y-%m-%d %H:%M")
-        end_key = observed.astimezone(TZ).strftime("%Y-%m-%d %H:%M")
-        index = next(i for i, point in enumerate(points) if point[0] == start_key)
+        end = observed.astimezone(TZ)
+        end_key = end.strftime("%Y-%m-%d %H:%M")
         end_index = next(i for i, point in enumerate(points) if point[0] == end_key)
-        window = points[index:end_index + 1]
-        if len(window) != 96 * 60 + 1:
-            raise ValueError("Serie CEDOC incompleta nelle ultime 96 ore")
-        previous_time, previous_value = None, None
-        values = {}
-        for label, amount in window:
+        total = number(points[end_index][1], 0, 10000)
+        if total is None:
+            raise ValueError("Ultima lettura CEDOC non valida")
+
+        # CEDOC plots a cumulative counter, not a series of per-minute amounts.
+        # Missing interior timestamps do not remove rainfall from the difference.
+        # Walk backwards: a reset or invalid point only affects older boundaries.
+        boundaries = {hours: (observed - dt.timedelta(hours=hours)).astimezone(TZ)
+                      for hours in (48, *ROLLING_HOURS.values())}
+        pending = {start.replace(tzinfo=None): hours for hours, start in boundaries.items()
+                   if start.utcoffset() == end.utcoffset()}
+        differences = {}
+        later, high = end.replace(tzinfo=None), total
+        for label, amount in reversed(points[:end_index]):
             when = dt.datetime.fromisoformat(label)
             value = number(amount, 0, 10000)
-            if (value is None or previous_time is not None and when - previous_time != dt.timedelta(minutes=1)
-                    or previous_value is not None and value < previous_value - 1e-6):
-                raise ValueError("Serie CEDOC discontinua o non monotona")
-            values[label] = value
-            previous_time, previous_value = when, value
-        total = values[window[-1][0]]
-        def difference(hours):
-            boundary = (observed - dt.timedelta(hours=hours)).astimezone(TZ).strftime("%Y-%m-%d %H:%M")
-            result = round(total - values[boundary], 2)
-            if number(result, 0, 1800) is None:
-                raise ValueError("Cumulato CEDOC fuori intervallo")
-            return result
-        amounts = {key: difference(hours) for key, hours in ROLLING_HOURS.items()}
-        if expected and abs(difference(48) - expected["value"]) > 0.051:
-            raise ValueError("La serie continua non riproduce il cumulato CEDOC a 48 ore")
-        return observed, amounts
+            if value is None or when >= later or value > high + 1e-6:
+                break
+            for boundary in tuple(pending):
+                if when > boundary:
+                    continue
+                hours = pending.pop(boundary)
+                # A gap spanning a cutoff is determinate only on a plateau
+                # bracketed by two actual readings. Never extrapolate or fill.
+                if when != boundary and abs(high - value) > 1e-6:
+                    continue
+                result = round(total - value, 2)
+                if number(result, 0, 1800) is not None:
+                    differences[hours] = result
+            if not pending:
+                break
+            later, high = when, value
+        return observed, differences
     except (IndexError, KeyError, TypeError, StopIteration, json.JSONDecodeError) as exc:
         raise ValueError("Serie cumulata CEDOC non valida o incompleta") from exc
+
+
+def verified_windows(soup, code, sensor, fetched, expected=None):
+    observed, differences = counter_windows(soup, code, sensor, fetched, expected)
+    if expected and (48 not in differences or abs(differences[48] - expected["value"]) > 0.051):
+        raise ValueError("La serie continua non riproduce il cumulato CEDOC a 48 ore")
+    amounts = {key: differences[hours] for key, hours in ROLLING_HOURS.items() if hours in differences}
+    if not amounts:
+        raise ValueError("Nessuna finestra CEDOC verificabile")
+    return observed, amounts, differences.get(48)
+
+
+def read_continuous(soup, code, sensor, fetched, expected=None):
+    observed, amounts, _ = verified_windows(soup, code, sensor, fetched, expected)
+    return observed, amounts
 
 
 def measure(value, observed, fetched, source_url, **extra):
@@ -417,6 +437,8 @@ def saved_measurements(payloads, known_sensors, checked):
                     continue
                 extra = (rolling_metadata(variable, observed) if variable in ROLLING_HOURS
                          else {"local_day": observed.astimezone(TZ).date().isoformat()} if variable == "rain_today" else {})
+                if variable in ROLLING_HOURS and current.get("matches_station_48h") is True:
+                    extra["matches_station_48h"] = True
                 if current.get("observed_at_basis"):
                     extra["observed_at_basis"] = current["observed_at_basis"]
                 prior = result.setdefault(key, {}).get(variable)
@@ -439,7 +461,7 @@ def read_network(client, seeds, previous):
         except ValueError as exc:
             return code, None, paths, {}, {}, "invalid", str(exc)
         daily, daily_states = {}, {}
-        if rolling or len(paths) > 1:
+        if paths:
             for path in sorted(paths):
                 _, sensor, kind = sensor_path(path)
                 values = {}
@@ -453,12 +475,16 @@ def read_network(client, seeds, previous):
                 series_path = f"/elaborazioni/{code}/{sensor}/{kind}"
                 try:
                     series, series_fetched = client.get(series_path)
-                    series_time, amounts = read_continuous(series, code, sensor, series_fetched,
-                                                           rolling if len(paths) == 1 else None)
-                    observed = series_time
+                    observed, amounts, check48 = verified_windows(
+                        series, code, sensor, series_fetched, rolling if len(paths) == 1 else None)
+                    matches = (rolling and check48 is not None and rolling["observed_at"] == stamp(observed)
+                               and abs(check48 - rolling["value"]) <= 0.051)
+                    if len(amounts) != len(ROLLING_HOURS):
+                        daily_states[sensor] = "partial"
                     for key, amount in amounts.items():
                         values[key] = measure(amount, observed, series_fetched, BASE + series_path,
                                               **rolling_metadata(key, observed),
+                                              **({"matches_station_48h": True} if matches and len(paths) > 1 else {}),
                                               observed_at_basis="sensor_continuous_series")
                 except requests.RequestException:
                     daily_states[sensor] = "unreachable"
@@ -632,7 +658,12 @@ def acquire(client):
         # attributed unambiguously to one of several sensors.
         if not sensors or len(sensors) > 1 and (result or None in prior_sensors.get(code, ())):
             sensors.add(None)
-        for sensor in sorted(sensors, key=lambda value: value or ""):
+        # For tied timestamps the web client takes the first valid gauge.
+        # Keep every gauge, preferring the one reproducing the station summary.
+        def sensor_order(sensor):
+            verified = any(v.get("matches_station_48h") for v in daily.get(sensor, {}).values())
+            return (sensor is not None, not verified, sensor or "")
+        for sensor in sorted(sensors, key=sensor_order):
             prior = previous.get((code, sensor), {})
             if len(sensors) == 1 and sensor is not None:
                 prior = {**previous.get((code, None), {}), **prior}

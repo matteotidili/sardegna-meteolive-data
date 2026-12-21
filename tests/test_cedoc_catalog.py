@@ -196,10 +196,12 @@ class CedocCollectorTests(unittest.TestCase):
         self.assertEqual(cedoc.rolling_metadata("rain_4d", observed)["period_start"], "2026-11-22T10:35:00Z")
         with self.assertRaises(ValueError):
             cedoc.read_continuous(continuous(code, sensor), code, SENSORS[1], NOW, expected)
-        with self.assertRaises(ValueError):
-            cedoc.read_continuous(continuous(code, sensor, gap=True), code, sensor, NOW, expected)
-        with self.assertRaises(ValueError):
-            cedoc.read_continuous(continuous(code, sensor, reset=True), code, sensor, NOW, expected)
+        # A missing minute inside the 96 h interval does not change the counter.
+        self.assertEqual(cedoc.read_continuous(continuous(code, sensor, gap=True),
+                                              code, sensor, NOW, expected)[1], values)
+        # A counter reset 93 h ago invalidates 96 h but leaves 72 h intact.
+        self.assertEqual(cedoc.read_continuous(continuous(code, sensor, reset=True),
+                                              code, sensor, NOW, expected)[1], {"rain_3d": 6.6})
         with self.assertRaises(ValueError):
             cedoc.read_continuous(continuous(code, sensor), code, sensor, NOW, {**expected, "value": 0})
         earlier = {**expected, "observed_at": "2026-11-26T10:30:00Z"}
@@ -208,6 +210,38 @@ class CedocCollectorTests(unittest.TestCase):
         self.assertEqual(values["rain_4d"], 6.8)
         with self.assertRaises(ValueError):
             cedoc.read_continuous(continuous(code, sensor), code, sensor, NOW, {**expected, "observed_at": "2026-11-26T10:36:00Z"})
+
+    def test_counter_boundaries_and_partial_windows(self):
+        code, sensor = STATIONS[0], SENSORS[0]
+        def counter(points):
+            page = continuous(code, sensor)
+            raw = json.dumps(points, separators=(",", ":"))
+            page.script.string = f"var plot = $.jqplot('chart',[{raw}],{{}});"
+            return cedoc.read_continuous(BeautifulSoup(str(page), "html.parser"), code, sensor, NOW)[1]
+
+        points = [["2026-11-22 11:35", 2], ["2026-11-23 11:34", 4],
+                  ["2026-11-23 11:36", 4], ["2026-11-24 11:35", 7], ["2026-11-26 11:35", 9]]
+        self.assertEqual(counter(points), {"rain_3d": 5, "rain_4d": 7})
+        points[2][1] = 5
+        self.assertEqual(counter(points), {"rain_4d": 7})
+        with self.assertRaises(ValueError):
+            counter(points[1:])
+        points[3][1] = 12
+        with self.assertRaises(ValueError):
+            counter(points)
+        points[-1][1] = None
+        with self.assertRaises(ValueError):
+            counter(points)
+
+    def test_sensor_without_station_summary_keeps_its_own_timestamp(self):
+        code, sensor = STATIONS[0], SENSORS[0]
+        pages = {f"/stazione/{code}": station(code, sensor, "n.d."),
+                 f"/elaborazioni/{code}/{sensor}/20207": continuous(code, sensor),
+                 f"/sensore/{code}/{sensor}/20207": daily(code, sensor)}
+        row = next(r for r in cedoc.acquire(FakeClient(pages))["stations"] if r["station_id"] == code)
+        self.assertEqual(row["variables"]["rain_3d"]["observed_at"], "2026-11-26T10:35:00Z")
+        self.assertIsNone(row["rain_48h"])
+        self.assertEqual(row["rain_4d"], 6.8)
 
     def test_rolling_windows_survive_outage_and_keep_original_period(self):
         code, sensor = STATIONS[0], SENSORS[0]
