@@ -275,6 +275,48 @@ class CedocCollectorTests(unittest.TestCase):
         self.assertEqual(cedoc.freshness(before, after, False, "rain_3d"), "fresh")
         self.assertEqual(cedoc.rolling_metadata("rain_3d", after)["period_start"], "2026-11-23T23:01:00Z")
 
+    def test_matching_gauge_precedes_other_gauge_and_counts_once(self):
+        code, first, second = STATIONS[0], SENSORS[0], "99999"
+        page = station(code, first, "26-11-2026 11:30 2.8 mm nelle ultime 48 h")
+        page.append(page.new_tag("a", href=f"/idrografico/sensore/{code}/{second}/20207"))
+        pages = {f"/stazione/{code}": page}
+        for sensor in (first, second):
+            series = continuous(code, sensor)
+            if sensor == first:
+                series = BeautifulSoup(str(series).replace(",6.8]", ",6.9]"), "html.parser")
+            pages[f"/elaborazioni/{code}/{sensor}/20207"] = series
+            pages[f"/sensore/{code}/{sensor}/20207"] = daily(code, sensor)
+        report = cedoc.acquire(FakeClient(pages))
+        gauges = [r for r in report["stations"] if r["station_id"] == code and r["sensor_id"]]
+        self.assertEqual([r["sensor_id"] for r in gauges], [second, first])
+        self.assertEqual([r["rain_4d"] for r in gauges], [6.8, 6.9])
+        for r in gauges:
+            self.assertEqual(r["variables"]["rain_3d"]["observed_at"], "2026-11-26T10:30:00Z")
+        for item in report["rainfall_coverage"].values():
+            self.assertEqual(item, {"with_value": 1, "verified": 1, "retained": 0})
+        outage = cedoc.acquire(FakeClient({}))
+        for item in outage["rainfall_coverage"].values():
+            self.assertEqual(item, {"with_value": 1, "verified": 0, "retained": 1})
+
+    def test_retries_only_temporary_outages_after_the_sweep(self):
+        code, sensor = STATIONS[0], SENSORS[0]
+        path = f"/stazione/{code}"
+        class Interrupted(FakeClient):
+            def get(self, url, **kwargs):
+                if url == path and path not in self.requested:
+                    self.requested.append(path)
+                    raise requests.Timeout("read timed out")
+                return super().get(url, **kwargs)
+        client = Interrupted({path: station(code, sensor, "26-11-2026 11:35 2.8 mm nelle ultime 48 h"),
+                              f"/elaborazioni/{code}/{sensor}/20207": continuous(code, sensor),
+                              f"/sensore/{code}/{sensor}/20207": daily(code, sensor),
+                              f"/stazione/{STATIONS[1]}": station(STATIONS[1], SENSORS[1], "n.d."),
+                              f"/elaborazioni/{STATIONS[1]}/{SENSORS[1]}/20207": BeautifulSoup("", "html.parser")})
+        report = cedoc.acquire(client)
+        self.assertEqual(client.requested.count(path), 2)
+        self.assertEqual(client.requested.count(f"/stazione/{STATIONS[1]}"), 1)
+        self.assertEqual(report["rainfall_coverage"]["rain_4d"]["verified"], 1)
+
     def test_multiple_sensors_use_their_own_series(self):
         code, first, second = STATIONS[0], SENSORS[0], "99999"
         page = station(code, first, "26-11-2026 11:35 2.8 mm nelle ultime 48 h")

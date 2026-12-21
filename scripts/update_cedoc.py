@@ -381,9 +381,11 @@ def counter_windows(soup, code, sensor, fetched, reference=None):
         raise ValueError("Serie cumulata CEDOC non valida o incompleta") from exc
 
 
-def verified_windows(soup, code, sensor, fetched, expected=None):
+def verified_windows(soup, code, sensor, fetched, expected=None, *, multiple=False):
+    # The station summary provides a common reference instant, even for
+    # multiple gauges. Its amount belongs to just one of those gauges.
     observed, differences = counter_windows(soup, code, sensor, fetched, expected)
-    if expected and (48 not in differences or abs(differences[48] - expected["value"]) > 0.051):
+    if expected and not multiple and (48 not in differences or abs(differences[48] - expected["value"]) > 0.051):
         raise ValueError("La serie continua non riproduce il cumulato CEDOC a 48 ore")
     amounts = {key: differences[hours] for key, hours in ROLLING_HOURS.items() if hours in differences}
     if not amounts:
@@ -476,7 +478,7 @@ def read_network(client, seeds, previous):
                 try:
                     series, series_fetched = client.get(series_path)
                     observed, amounts, check48 = verified_windows(
-                        series, code, sensor, series_fetched, rolling if len(paths) == 1 else None)
+                        series, code, sensor, series_fetched, rolling, multiple=len(paths) > 1)
                     matches = (rolling and check48 is not None and rolling["observed_at"] == stamp(observed)
                                and abs(check48 - rolling["value"]) <= 0.051)
                     if len(amounts) != len(ROLLING_HOURS):
@@ -510,7 +512,22 @@ def read_network(client, seeds, previous):
         return code, site, paths, daily, daily_states, "ok" if rolling or daily else "unavailable", rolling
 
     with ThreadPoolExecutor(max_workers=client.workers) as pool:
-        return list(pool.map(read, sorted(seeds)))
+        results = list(pool.map(read, sorted(seeds)))
+        # Brief source outages can outlast the HTTP client's immediate retries.
+        # Retry affected stations once at the end, with the same rate limit and
+        # scan deadline. Never replace a successful reading with a partial one.
+        retry = [i for i, (_, _, _, _, states, outcome, _) in enumerate(results)
+                 if outcome == "unreachable" or "unreachable" in states.values()]
+        if 0 < len(retry) < len(results):
+            for i, candidate in zip(retry, pool.map(read, [results[i][0] for i in retry])):
+                previous_result = results[i]
+                if candidate[5] != "ok" or (previous_result[5] == "ok" and previous_result[6] and not candidate[6]):
+                    continue
+                if all(set(values) <= set(candidate[3].get(sensor, {}))
+                       for sensor, values in previous_result[3].items()):
+                    results[i] = candidate
+        return results
+
 
 def freshness(observed, now, retained, variable):
     age = now - observed
@@ -601,6 +618,24 @@ def grouped_coverage(rows, *, sensor_only=False):
             "fresh": fresh, "older": with_value - fresh, "unreachable": unreachable}
 
 
+def rainfall_coverage(rows):
+    """Count station IDs once per duration, separating retained-only values."""
+    coverage = {}
+    for key in ("rain_48h", *ROLLING_HOURS):
+        best = {}
+        for row in rows:
+            value = row["variables"][key]
+            if value["value"] is None:
+                continue
+            code = row["station_id"]
+            rank = (parse_iso(value["observed_at"]), not value["retained"])
+            if code not in best or rank > best[code]:
+                best[code] = rank
+        current = sum(is_current for _, is_current in best.values())
+        coverage[key] = {"with_value": len(best), "verified": current, "retained": len(best) - current}
+    return coverage
+
+
 def payload_for(rows, now, **extra):
     observed = [entry["observed_at"] for row in rows for entry in row["variables"].values() if entry["observed_at"]]
     return {"schema_version": 4, "generated_at": stamp(now), "source": SOURCE,
@@ -661,7 +696,8 @@ def acquire(client):
         # For tied timestamps the web client takes the first valid gauge.
         # Keep every gauge, preferring the one reproducing the station summary.
         def sensor_order(sensor):
-            verified = any(v.get("matches_station_48h") for v in daily.get(sensor, {}).values())
+            readings = daily.get(sensor) or previous.get((code, sensor), {})
+            verified = any(v.get("matches_station_48h") for v in readings.values())
             return (sensor is not None, not verified, sensor or "")
         for sensor in sorted(sensors, key=sensor_order):
             prior = previous.get((code, sensor), {})
@@ -715,6 +751,7 @@ def acquire(client):
                         "con l’ultima misura conservata o in ritardo.")
     report = payload_for(rows, now, checked_at=stamp(now), scan_started_at=stamp(started), status=state,
                          coverage=coverage, station_coverage=station_coverage, sensor_coverage=sensor_coverage,
+                         rainfall_coverage=rainfall_coverage(rows),
                          warning=" ".join(warnings) or None)
     candidate_snapshot = payload_for(snapshot_rows, now, status="snapshot")
 
@@ -767,6 +804,8 @@ def main():
                 or coverage["fresh"] + coverage["older"] != coverage["with_value"]
                 or report["status"] not in {"ok", "degraded", "unavailable"}):
             raise ValueError("Copertura CEDOC incoerente")
+        if report.get("rainfall_coverage") != rainfall_coverage(report["stations"]):
+            raise ValueError("Copertura per durata CEDOC incoerente")
         for key, sensor_only in (("station_coverage", False), ("sensor_coverage", True)):
             if report[key] != grouped_coverage(report["stations"], sensor_only=sensor_only):
                 raise ValueError(f"Copertura CEDOC incoerente: {key}")
