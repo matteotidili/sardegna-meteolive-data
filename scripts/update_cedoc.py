@@ -32,7 +32,8 @@ FRESH = dt.timedelta(minutes=90)
 STALE = dt.timedelta(hours=3)
 FUTURE_TOLERANCE = dt.timedelta(minutes=6)
 SOURCE = "Sardegna CEDOC / ADIS – Regione Autonoma della Sardegna"
-VARIABLES = ("rain_48h", "rain_today")
+CALENDAR_DAYS = {"rain_today": 1, "rain_3d": 3, "rain_4d": 4}
+VARIABLES = ("rain_48h", *CALENDAR_DAYS)
 READ_STATES = {"ok", "partial", "unreachable", "unavailable", "invalid"}
 SENSOR_RE = re.compile(r"/(?:idrografico/)?sensore/(\d+)/(\d+)/(20207|20406)(?!\d)")
 STATION_RE = re.compile(r"/idrografico/stazione/(\d+)/?$")
@@ -41,7 +42,6 @@ NUMBER_RE = r"([+-]?\d+(?:[.,]\d+)?)"
 ROLLING_RE = re.compile(
     STAMP_RE + r"\s*[:–]?\s*" + NUMBER_RE + r"\s*mm\s*(?:nelle\s+)?ultime\s+48\s*(?:h|ore)\b", re.I
 )
-DAILY_RE = re.compile(r"^Pioggia\s+cumulata\s+oggi\s*:?\s*" + NUMBER_RE + r"\s*mm$", re.I)
 
 
 def utcnow():
@@ -247,15 +247,23 @@ def read_station(soup, code, fetched_at):
     return site, links, measure(value, observed, fetched_at, site["source_url"])
 
 
-def read_daily(soup, code, sensor):
+def read_aggregates(soup, code, sensor):
     fields = table_fields(soup)
     if (fields.get("codicestazione", fields.get("codicestatione")) != code
             or fields.get("codicesensore") != sensor
             or not re.fullmatch(r"pluviometro|pioggia\s+cumulata", fields.get("tipo", ""), re.I)):
         raise ValueError("Scheda pluviometro CEDOC mancante o con codice inatteso")
-    heading = soup.find(re.compile(r"^h[2-5]$"),
-                        string=re.compile(r"Precipitazioni\s+cumulate\s+giornaliere", re.I))
-    if heading:
+    labels = {
+        "giornaliere": {"rain_today": r"Pioggia\s+cumulata\s+oggi"},
+        "aggregate": {"rain_3d": r"Pioggia\s+cumulata\s+in\s+tre\s+giorni",
+                      "rain_4d": r"Pioggia\s+cumulata\s+in\s+quattro\s+giorni"},
+    }
+    values = {}
+    for section, patterns in labels.items():
+        heading = soup.find(re.compile(r"^h[2-5]$"), string=re.compile(
+            rf"^Precipitazioni\s+cumulate\s+{section}$", re.I))
+        if not heading:
+            continue
         for sibling in heading.next_siblings:
             tag = getattr(sibling, "name", None)
             if tag in {"h2", "h3", "h4", "h5"}:
@@ -263,10 +271,50 @@ def read_daily(soup, code, sensor):
             if tag:
                 rows = sibling.find_all("tr") or [sibling]
                 for row in rows:
-                    match = DAILY_RE.fullmatch(row.get_text(" ", strip=True))
-                    if match:
-                        return number(match.group(1), 0, 1800)
-    return None
+                    for key, label in patterns.items():
+                        match = re.fullmatch(label + r"\s*:?\s*" + NUMBER_RE + r"\s*mm",
+                                             row.get_text(" ", strip=True), re.I)
+                        if match:
+                            value = number(match.group(1), 0, 1800)
+                            if value is None or key in values and values[key] != value:
+                                raise ValueError(f"Aggregato CEDOC non valido o duplicato: {key}")
+                            values[key] = value
+    # These are nested calendar windows from the same sensor page.
+    for smaller, larger in (("rain_today", "rain_3d"), ("rain_3d", "rain_4d")):
+        if smaller in values and larger in values and values[smaller] > values[larger] + 0.01:
+            raise ValueError(f"Aggregati CEDOC incoerenti: {smaller}, {larger}")
+    return values
+
+
+def read_daily(soup, code, sensor):
+    return read_aggregates(soup, code, sensor).get("rain_today")
+
+
+def read_sensor_time(soup, code, sensor, fetched):
+    """Read the latest timestamp from this sensor's continuous series."""
+    fields = table_fields(soup)
+    if fields.get("codicestazione", fields.get("codicestatione")) != code or fields.get("codicesensore") != sensor:
+        raise ValueError("Serie CEDOC di un sensore differente")
+    for table in soup.find_all("table"):
+        rows = table.find_all("tr")
+        if len(rows) < 2:
+            continue
+        header = [cell.get_text(" ", strip=True).lower() for cell in rows[0].find_all(["th", "td"])]
+        if header != ["data/ora", "valore (mm)"]:
+            continue
+        cells = rows[1].find_all(["th", "td"])
+        if len(cells) != 2 or not re.fullmatch(STAMP_RE, cells[0].get_text(" ", strip=True)):
+            break
+        return parse_time(cells[0].get_text(" ", strip=True), fetched)
+    raise ValueError("Orario della serie CEDOC non disponibile")
+
+
+def calendar_metadata(variable, observed):
+    days = CALENDAR_DAYS[variable]
+    day = observed.astimezone(TZ).date()
+    start = dt.datetime.combine(day - dt.timedelta(days=days - 1), dt.time.min, TZ)
+    return {"local_day": day.isoformat(), "window_kind": "calendar_days",
+            "calendar_days": days, "period_start": stamp(start.astimezone(UTC))}
 
 
 def measure(value, observed, fetched, source_url, **extra):
@@ -304,8 +352,9 @@ def saved_measurements(payloads, known_sensors, checked):
                 if (value is None or not observed or observed > checked + FUTURE_TOLERANCE
                         or not isinstance(source_url, str) or not source_url.startswith(BASE + "/")):
                     continue
-                extra = {"local_day": observed.astimezone(TZ).date().isoformat()} if variable == "rain_today" else {}
-                if variable == "rain_today" and current.get("observed_at_basis"):
+                extra = (calendar_metadata(variable, observed) if variable in {"rain_3d", "rain_4d"}
+                         else {"local_day": observed.astimezone(TZ).date().isoformat()} if variable == "rain_today" else {})
+                if variable in CALENDAR_DAYS and current.get("observed_at_basis"):
                     extra["observed_at_basis"] = current["observed_at_basis"]
                 prior = result.setdefault(key, {}).get(variable)
                 if not prior or observed >= parse_iso(prior["observed_at"]):
@@ -314,7 +363,7 @@ def saved_measurements(payloads, known_sensors, checked):
 
 
 def read_network(client, seeds, previous):
-    """Read one station page per code and a sensor page only for a new daily reading."""
+    """Read one station page and reuse its sensor page for all calendar totals."""
     def read(code):
         paths = set(seeds[code])
         try:
@@ -327,33 +376,45 @@ def read_network(client, seeds, previous):
         except ValueError as exc:
             return code, None, paths, {}, {}, "invalid", str(exc)
         daily, daily_states = {}, {}
-        if rolling:
-            observed = parse_iso(rolling["observed_at"])
-            observed_day = observed.astimezone(TZ).date()
-            if len(paths) == 1 and observed_day == fetched.astimezone(TZ).date():
-                for path in sorted(paths):
-                    _, sensor, _ = sensor_path(path)
-                    old = previous.get((code, sensor), {}).get("rain_today")
-                    # If the timestamp is unchanged, reuse an already verified pair.
-                    if old and old["observed_at"] == rolling["observed_at"] and old.get("fetched_at"):
-                        daily[sensor] = old
+        if rolling or len(paths) > 1:
+            for path in sorted(paths):
+                _, sensor, kind = sensor_path(path)
+                try:
+                    observed = parse_iso(rolling["observed_at"]) if rolling else None
+                    basis = "station_precipitation_report"
+                    if len(paths) > 1:
+                        # The station summary does not identify a sensor when
+                        # several gauges are installed. Use each series' own time.
+                        series, series_fetched = client.get(f"/elaborazioni/{code}/{sensor}/{kind}")
+                        observed = read_sensor_time(series, code, sensor, series_fetched)
+                        basis = "sensor_latest_observation"
+                    observed_day = observed.astimezone(TZ).date()
+                    if observed_day != fetched.astimezone(TZ).date():
+                        daily_states[sensor] = "unavailable"
                         continue
-                    try:
-                        sensor_page, daily_fetched = client.get(path)
-                        amount = read_daily(sensor_page, code, sensor)
-                        if amount is not None and daily_fetched.astimezone(TZ).date() == observed_day:
-                            daily[sensor] = measure(amount, observed, daily_fetched, BASE + path,
-                                                    local_day=observed_day.isoformat(),
-                                                    observed_at_basis="station_precipitation_report")
-                        else:
-                            daily_states[sensor] = "unavailable"
-                    except requests.RequestException:
-                        daily_states[sensor] = "unreachable"
-                    except ValueError:
-                        daily_states[sensor] = "invalid"
+                    old = previous.get((code, sensor), {})
+                    if all(key in old and old[key]["observed_at"] == stamp(observed)
+                           and old[key].get("fetched_at") for key in CALENDAR_DAYS):
+                        daily[sensor] = {key: old[key] for key in CALENDAR_DAYS}
+                        continue
+                    sensor_page, daily_fetched = client.get(path)
+                    amounts = read_aggregates(sensor_page, code, sensor)
+                    if amounts and daily_fetched.astimezone(TZ).date() == observed_day:
+                        daily[sensor] = {
+                            key: measure(amount, observed, daily_fetched, BASE + path,
+                                         **(calendar_metadata(key, observed) if key != "rain_today" else
+                                            {"local_day": observed_day.isoformat()}), observed_at_basis=basis)
+                            for key, amount in amounts.items()
+                        }
+                    else:
+                        daily_states[sensor] = "unavailable"
+                except requests.RequestException:
+                    daily_states[sensor] = "unreachable"
+                except ValueError:
+                    daily_states[sensor] = "invalid"
         # Station detail has one station-level rolling total without a sensor ID.
         # Attach it to a sensor only when the station has a unique pluviometer.
-        return code, site, paths, daily, daily_states, "ok" if rolling else "unavailable", rolling
+        return code, site, paths, daily, daily_states, "ok" if rolling or daily else "unavailable", rolling
 
     with ThreadPoolExecutor(max_workers=client.workers) as pool:
         return list(pool.map(read, sorted(seeds)))
@@ -361,7 +422,7 @@ def read_network(client, seeds, previous):
 
 def freshness(observed, now, retained, variable):
     age = now - observed
-    if age > STALE or variable == "rain_today" and observed.astimezone(TZ).date() != now.astimezone(TZ).date():
+    if age > STALE or variable in CALENDAR_DAYS and observed.astimezone(TZ).date() != now.astimezone(TZ).date():
         return "historic"
     return "stale" if retained or age > FRESH else "fresh"
 
@@ -390,7 +451,9 @@ def make_row(code, sensor, site, readings, reading_status, now, source_url, deta
             "last": max(stamps, default=None), "rain_48h": variables["rain_48h"]["value"],
             "rain_48h_source": "cedoc_direct" if "rain_48h" in readings else None,
             "rain_today": daily["value"] if daily.get("local_day") == now.astimezone(TZ).date().isoformat() else None,
-            "observed_day": daily.get("local_day")}
+            "observed_day": daily.get("local_day"),
+            **{key: variables[key]["value"] if variables[key].get("local_day") == now.astimezone(TZ).date().isoformat()
+               else None for key in ("rain_3d", "rain_4d")}}
 
 
 def validate(payload):
@@ -420,7 +483,9 @@ def validate(payload):
                     or entry["fetched_at"] is not None and (not fetched or when > fetched + FUTURE_TOLERANCE)
                     or not entry["source_url"].startswith(BASE + "/")
                     or entry["status"] not in {"fresh", "stale", "historic"}
-                    or variable == "rain_today" and entry["local_day"] != when.astimezone(TZ).date().isoformat()):
+                    or variable in CALENDAR_DAYS and entry["local_day"] != when.astimezone(TZ).date().isoformat()
+                    or variable in {"rain_3d", "rain_4d"} and any(
+                        entry.get(key) != value for key, value in calendar_metadata(variable, when).items())):
                 raise ValueError(f"Misura CEDOC non valida: {code}, {variable}")
             observed.append(entry["observed_at"])
     if any(row["last"] for row in rows) != bool(observed) or payload["station_count"] != len(rows):
@@ -447,7 +512,7 @@ def grouped_coverage(rows, *, sensor_only=False):
 
 def payload_for(rows, now, **extra):
     observed = [entry["observed_at"] for row in rows for entry in row["variables"].values() if entry["observed_at"]]
-    return {"schema_version": 2, "generated_at": stamp(now), "source": SOURCE,
+    return {"schema_version": 3, "generated_at": stamp(now), "source": SOURCE,
             "source_url": BASE + "/temporeale", "refresh_minutes": REFRESH_MINUTES,
             "station_sweep_minutes": REFRESH_MINUTES, "local_day": now.astimezone(TZ).date().isoformat(),
             "stations": rows, "station_count": len(rows), "source_time": max(observed, default=None),
@@ -500,7 +565,7 @@ def acquire(client):
         station_url = BASE + "/stazione/" + code
         # Keep a separate station observation if a published 48 h total cannot be
         # attributed unambiguously to one of several sensors.
-        if not sensors or len(sensors) > 1 and (outcome == "ok" or None in prior_sensors.get(code, ())):
+        if not sensors or len(sensors) > 1 and (result or None in prior_sensors.get(code, ())):
             sensors.add(None)
         for sensor in sorted(sensors, key=lambda value: value or ""):
             prior = previous.get((code, sensor), {})
@@ -508,10 +573,10 @@ def acquire(client):
                 prior = {**previous.get((code, None), {}), **prior}
             selected = {key: {**value, "retained": True} for key, value in prior.items()}
             incoming = {}
-            if outcome == "ok" and (len(sensors) == 1 or sensor is None):
+            if outcome == "ok" and result and (len(sensors) == 1 or sensor is None):
                 incoming["rain_48h"] = result
             if sensor in daily:
-                incoming["rain_today"] = daily[sensor]
+                incoming.update(daily[sensor])
             advanced = False
             for key, value in incoming.items():
                 existing = selected.get(key)
@@ -523,7 +588,7 @@ def acquire(client):
             reading = outcome
             if outcome == "ok":
                 reading = "ok" if sensor is None or sensor not in daily_states and (daily.get(sensor) or
-                            parse_iso(result["observed_at"]).astimezone(TZ).date() != now.astimezone(TZ).date()) else "partial"
+                            result and parse_iso(result["observed_at"]).astimezone(TZ).date() != now.astimezone(TZ).date()) else "partial"
                 if not incoming or all(selected[key].get("retained") for key in incoming):
                     reading = "partial"
             reading_error = daily_states.get(sensor) if outcome == "ok" else result
@@ -572,7 +637,7 @@ def acquire(client):
                 raise RuntimeError(f"La nuova acquisizione perderebbe misure CEDOC già verificate: {code}")
         # A total outage refreshes feed health while preserving the last valid snapshot.
         existing_keys = {(r.get("station_id"), r.get("sensor_id")) for r in snapshot.get("stations", [])}
-        if (updated_count or snapshot.get("schema_version") != 2
+        if (updated_count or snapshot.get("schema_version") != 3
                 or any((r["station_id"], r["sensor_id"]) not in existing_keys for r in snapshot_rows)):
             write_json(LAST_VALID, candidate_snapshot)
     elif not has_values and any(row.get("last") for row in live.get("stations", []) + snapshot.get("stations", [])):
