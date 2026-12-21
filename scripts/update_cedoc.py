@@ -483,6 +483,104 @@ def read_network(client, seeds, previous):
     with ThreadPoolExecutor(max_workers=client.workers) as pool:
         return list(pool.map(read, sorted(seeds)))
 
+def freshness(observed, now, retained, variable):
+    age = now - observed
+    if age > STALE or variable in CALENDAR_DAYS and observed.astimezone(TZ).date() != now.astimezone(TZ).date():
+        return "historic"
+    return "stale" if retained or age > FRESH else "fresh"
+
+
+def variables_with_status(values, now, failed_status="unavailable"):
+    return {
+        key: (
+            {**values[key], "retained": bool(values[key].get("retained")),
+             "status": freshness(parse_iso(values[key]["observed_at"]), now, values[key].get("retained"), key)}
+            if key in values else {"value": None, "unit": "mm", "observed_at": None, "fetched_at": None,
+                                   "source_url": None,
+                                   "status": "invalid" if failed_status == "invalid" else "unavailable"}
+        ) for key in VARIABLES
+    }
+
+
+def make_row(code, sensor, site, readings, reading_status, now, source_url, detail=None):
+    variables = variables_with_status(readings, now, reading_status)
+    stamps = [entry["observed_at"] for entry in variables.values() if entry["observed_at"]]
+    fetched = [entry["fetched_at"] for entry in variables.values() if entry["fetched_at"]]
+    daily = variables["rain_today"]
+    return {**site, "station_id": code, "sensor_id": sensor, "source_url": source_url,
+            "reading_status": reading_status, "reading_error": detail, "variables": variables,
+            "observed_at": max(stamps, default=None), "fetched_at": max(fetched, default=None),
+            # Compatibility with the static classic viewer and other feed consumers.
+            "last": max(stamps, default=None), "rain_48h": variables["rain_48h"]["value"],
+            "rain_48h_source": "cedoc_direct" if "rain_48h" in readings else None,
+            "rain_today": daily["value"] if daily.get("local_day") == now.astimezone(TZ).date().isoformat() else None,
+            "observed_day": daily.get("local_day"),
+            **{key: variables[key]["value"] for key in ROLLING_HOURS}}
+
+
+def validate(payload):
+    rows = payload["stations"]
+    observed, seen = [], set()
+    for row in rows:
+        code, sensor = key_for(row["station_id"], row["sensor_id"])
+        if not station_code(code) or sensor is not None and not station_code(sensor) or (code, sensor) in seen:
+            raise ValueError("Identificativo CEDOC non valido o duplicato")
+        seen.add((code, sensor))
+        lat, lon = coordinates(row.get("lat"), row.get("lon"))
+        if ((lat is None or lon is None) and (row.get("lat") is not None or row.get("lon") is not None)
+                or row["reading_status"] not in READ_STATES):
+            raise ValueError(f"Coordinate o stato CEDOC non validi: {code}")
+        for variable in VARIABLES:
+            entry = row["variables"][variable]
+            if entry["unit"] != "mm":
+                raise ValueError(f"Unità CEDOC inattesa: {code}")
+            if entry["value"] is None:
+                if entry["observed_at"] is not None or entry["status"] not in {"invalid", "unavailable"}:
+                    raise ValueError(f"Misura CEDOC mancante non coerente: {code}")
+                continue
+            when = parse_iso(entry["observed_at"])
+            fetched = parse_iso(entry["fetched_at"])
+            if (number(entry["value"], 0, 1800) is None or not when
+                    or when > parse_iso(payload["generated_at"]) + FUTURE_TOLERANCE
+                    or entry["fetched_at"] is not None and (not fetched or when > fetched + FUTURE_TOLERANCE)
+                    or not entry["source_url"].startswith(BASE + "/")
+                    or entry["status"] not in {"fresh", "stale", "historic"}
+                    or variable in CALENDAR_DAYS and entry["local_day"] != when.astimezone(TZ).date().isoformat()
+                    or variable in ROLLING_HOURS and any(
+                        entry.get(key) != value for key, value in rolling_metadata(variable, when).items())):
+                raise ValueError(f"Misura CEDOC non valida: {code}, {variable}")
+            observed.append(entry["observed_at"])
+    if any(row["last"] for row in rows) != bool(observed) or payload["station_count"] != len(rows):
+        raise ValueError("Riepilogo CEDOC incoerente")
+    if payload["source_time"] != max(observed, default=None) or payload["oldest_observation"] != min(observed, default=None):
+        raise ValueError("Intervallo osservazioni CEDOC incoerente")
+    return bool(observed)
+
+
+def grouped_coverage(rows, *, sensor_only=False):
+    groups = {}
+    for row in rows:
+        key = key_for(row["station_id"], row["sensor_id"]) if sensor_only else row["station_id"]
+        if not sensor_only or row["sensor_id"] is not None:
+            groups.setdefault(key, []).append(row)
+    with_value = sum(any(row["last"] for row in group) for group in groups.values())
+    fresh = sum(any(measurement["status"] == "fresh" for row in group for measurement in row["variables"].values())
+                for group in groups.values())
+    unreachable = sum(all(row["reading_status"] == "unreachable" or row["reading_error"] == "unreachable"
+                          for row in group) for group in groups.values())
+    return {"censused": len(groups), "with_value": with_value, "without_value": len(groups) - with_value,
+            "fresh": fresh, "older": with_value - fresh, "unreachable": unreachable}
+
+
+def payload_for(rows, now, **extra):
+    observed = [entry["observed_at"] for row in rows for entry in row["variables"].values() if entry["observed_at"]]
+    return {"schema_version": 4, "generated_at": stamp(now), "source": SOURCE,
+            "source_url": BASE + "/temporeale", "refresh_minutes": REFRESH_MINUTES,
+            "station_sweep_minutes": REFRESH_MINUTES, "local_day": now.astimezone(TZ).date().isoformat(),
+            "stations": rows, "station_count": len(rows), "source_time": max(observed, default=None),
+            "oldest_observation": min(observed, default=None), **extra}
+
+
 def acquire(client):
     started = utcnow()
     catalog = data_file(CATALOG)
