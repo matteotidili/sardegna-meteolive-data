@@ -317,6 +317,19 @@ class CedocCollectorTests(unittest.TestCase):
         self.assertEqual(client.requested.count(f"/stazione/{STATIONS[1]}"), 1)
         self.assertEqual(report["rainfall_coverage"]["rain_4d"]["verified"], 1)
 
+    def test_expired_archives_are_preserved_but_excluded_from_layer_counts(self):
+        code, sensor = STATIONS[0], SENSORS[0]
+        client = FakeClient({f"/stazione/{code}": station(code, sensor, "26-11-2026 11:35 2.8 mm nelle ultime 48 h"),
+                             f"/elaborazioni/{code}/{sensor}/20207": continuous(code, sensor),
+                             f"/sensore/{code}/{sensor}/20207": daily(code, sensor)})
+        cedoc.acquire(client)
+        rows = cedoc.acquire(FakeClient({}))["stations"]
+        observed = NOW - dt.timedelta(minutes=10)
+        for hours, expected in [(47, [1, 1, 1]), (48, [0, 1, 1]), (72, [0, 0, 1]), (96, [0, 0, 0])]:
+            summary = cedoc.rainfall_coverage(rows, observed + dt.timedelta(hours=hours))
+            self.assertEqual([summary[k]["with_value"] for k in ("rain_48h", "rain_3d", "rain_4d")], expected)
+        self.assertEqual(cedoc.data_file(cedoc.LAST_VALID)["stations"][0]["rain_4d"], 6.8)
+
     def test_multiple_sensors_use_their_own_series(self):
         code, first, second = STATIONS[0], SENSORS[0], "99999"
         page = station(code, first, "26-11-2026 11:35 2.8 mm nelle ultime 48 h")
