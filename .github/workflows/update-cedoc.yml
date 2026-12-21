@@ -88,23 +88,32 @@ jobs:
         run: |
           python -m pip install --quiet 'requests>=2.31,<3' 'beautifulsoup4>=4.12,<5'
           python - <<'PY'
-          import requests, re
+          import requests, re, json, time, datetime as dt
           from bs4 import BeautifulSoup
           base = 'https://www.sardegnacedoc.it/idrografico'
-          for path in ['/elaborazioni/421300/30964/20207', '/elaborazioni/421300/30964/20207/2', '/elaborazioni/421300/30964/20207/100', '/elaborazioni/427300/33326/20207']:
-              r = requests.get(base + path, timeout=30, headers={'User-Agent':'SardegnaMeteoLive/1.0'})
-              s = BeautifulSoup(r.content, 'html.parser')
-              print('PAGE',path,r.status_code,len(r.content), flush=True)
-              for f in s.find_all('form'): print('FORM',str(f)[:3500],flush=True)
-              for a in s.find_all('a',href=True):
-                  if 'elaborazioni/' in a['href']: print('LINK',str(a)[:350],flush=True)
-              for script in s.find_all('script'):
-                  t = script.get_text()
-                  if len(t)>1500:
-                      print('INLINE',len(t),repr(t[:1600]),'TAIL',repr(t[-500:]),flush=True)
-                  elif any(x in t.lower() for x in ['export','esporta','ajax','jqplot']):
-                      print('SHORT',repr(t[:1800]),flush=True)
-              for table in s.find_all('table'):
-                  rows = [[c.get_text(' ',strip=True) for c in tr.find_all(['td','th'])] for tr in table.find_all('tr')]
-                  if rows and rows[0] == ['Data/ora','Valore (mm)']: print('ROWS',repr(rows),flush=True)
+          for code, sensor in [('421300','30964'),('427300','33326'),('421600','33136'),('451800','35523'),('428000','32828'),('924100','70348')]:
+              try:
+                  def get(path):
+                      r=requests.get(base+path,timeout=40,headers={'User-Agent':'SardegnaMeteoLive/1.0'})
+                      r.raise_for_status()
+                      time.sleep(0.8)
+                      return BeautifulSoup(r.content,'html.parser')
+                  series=get(f'/elaborazioni/{code}/{sensor}/20207')
+                  sensorpage=get(f'/sensore/{code}/{sensor}/20207')
+                  station=get(f'/stazione/{code}')
+                  script=next(x.get_text() for x in series.find_all('script') if "var plot = $.jqplot('chart',[[[" in x.get_text())
+                  raw=script.split("var plot = $.jqplot('chart',[[",1)[1].split(']],{',1)[0]+']]'
+                  points=json.loads(raw)
+                  values={t:float(v) for t,v in points}
+                  times=sorted(values)
+                  end=dt.datetime.strptime(times[-1],'%Y-%m-%d %H:%M')
+                  changes=[(times[i],round(values[times[i]],3)) for i in range(1,len(times)) if abs(values[times[i]]-values[times[i-1]])>1e-6]
+                  def delta(hours):
+                      key=(end-dt.timedelta(hours=hours)).strftime('%Y-%m-%d %H:%M')
+                      return round(values[times[-1]]-values[key],2) if key in values else None
+                  text=station.get_text(' ',strip=True)
+                  rolling=re.findall(r'\d{1,2}[-/]\d{1,2}[-/]\d{4}\s+\d{1,2}:\d{2}[^ ]*\s*[:–]?\s*[\d.,]+\s*mm\s*(?:nelle\s+)?ultime\s+48\s*(?:h|ore)',text,re.I)
+                  agg=[r.get_text(' ',strip=True) for t in sensorpage.find_all('table') for r in t.find_all('tr') if 'Pioggia cumulata in ' in r.get_text(' ',strip=True)]
+                  print('SAMPLE',code,'n',len(points),'unique',len(values),'start',times[0],'end',times[-1],'48/72/96',*[delta(h) for h in (48,72,96)],'rolling',rolling,'aggregate',agg,'changes',changes[-14:],flush=True)
+              except Exception as e: print('ERROR',code,repr(e),flush=True)
           PY
