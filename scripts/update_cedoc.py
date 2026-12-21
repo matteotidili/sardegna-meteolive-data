@@ -337,15 +337,18 @@ def read_continuous(soup, code, sensor, fetched, expected=None):
         raw = scripts[0].split(marker, 1)[1].split("]],{", 1)[0]
         points = json.loads("[" + raw + "]")
         end_local = dt.datetime.fromisoformat(points[-1][0])
-        observed = parse_time(end_local.strftime("%d-%m-%Y %H:%M"), fetched)
-        if expected and stamp(observed) != expected["observed_at"]:
+        latest = parse_time(end_local.strftime("%d-%m-%Y %H:%M"), fetched)
+        observed = parse_iso(expected["observed_at"]) if expected else latest
+        if not observed or observed > latest or observed.second or observed.microsecond:
             raise ValueError("Riferimento temporale della serie CEDOC incoerente")
         start = (observed - dt.timedelta(hours=96)).astimezone(TZ)
         if start.utcoffset() != observed.astimezone(TZ).utcoffset():
             raise ValueError("Finestra CEDOC attraverso il cambio dell'ora locale")
         start_key = start.strftime("%Y-%m-%d %H:%M")
+        end_key = observed.astimezone(TZ).strftime("%Y-%m-%d %H:%M")
         index = next(i for i, point in enumerate(points) if point[0] == start_key)
-        window = points[index:]
+        end_index = next(i for i, point in enumerate(points) if point[0] == end_key)
+        window = points[index:end_index + 1]
         if len(window) != 96 * 60 + 1:
             raise ValueError("Serie CEDOC incompleta nelle ultime 96 ore")
         previous_time, previous_value = None, None

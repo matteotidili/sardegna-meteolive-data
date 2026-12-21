@@ -202,8 +202,12 @@ class CedocCollectorTests(unittest.TestCase):
             cedoc.read_continuous(continuous(code, sensor, reset=True), code, sensor, NOW, expected)
         with self.assertRaises(ValueError):
             cedoc.read_continuous(continuous(code, sensor), code, sensor, NOW, {**expected, "value": 0})
+        earlier = {**expected, "observed_at": "2026-11-26T10:30:00Z"}
+        when, values = cedoc.read_continuous(continuous(code, sensor), code, sensor, NOW, earlier)
+        self.assertEqual(cedoc.stamp(when), earlier["observed_at"])
+        self.assertEqual(values["rain_4d"], 6.8)
         with self.assertRaises(ValueError):
-            cedoc.read_continuous(continuous(code, sensor), code, sensor, NOW, {**expected, "observed_at": "2026-11-26T09:35:00Z"})
+            cedoc.read_continuous(continuous(code, sensor), code, sensor, NOW, {**expected, "observed_at": "2026-11-26T10:36:00Z"})
 
     def test_rolling_windows_survive_outage_and_keep_original_period(self):
         code, sensor = STATIONS[0], SENSORS[0]
