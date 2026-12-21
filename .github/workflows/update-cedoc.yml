@@ -88,25 +88,23 @@ jobs:
         run: |
           python -m pip install --quiet 'requests>=2.31,<3' 'beautifulsoup4>=4.12,<5'
           python - <<'PY'
-          import requests
+          import requests, re
           from bs4 import BeautifulSoup
           base = 'https://www.sardegnacedoc.it/idrografico'
-          for path in ['/elaborazioni/421300/30964/20207', '/sensore/421300/30964/20207', '/elaborazioni/427300/33326/20207']:
+          for path in ['/elaborazioni/421300/30964/20207', '/elaborazioni/421300/30964/20207/2', '/elaborazioni/421300/30964/20207/100', '/elaborazioni/427300/33326/20207']:
               r = requests.get(base + path, timeout=30, headers={'User-Agent':'SardegnaMeteoLive/1.0'})
-              print('PAGE', path, r.status_code, len(r.content), flush=True)
               s = BeautifulSoup(r.content, 'html.parser')
-              for table in s.find_all('table'):
-                  rows = [[c.get_text(' ',strip=True) for c in tr.find_all(['td','th'])] for tr in table.find_all('tr')]
-                  print('TABLE', len(rows), rows[:3], rows[-3:], flush=True)
-              for form in s.find_all('form'):
-                  print('FORM', str(form)[:1800], flush=True)
-              for a in s.find_all('a', href=True):
-                  if any(x in (a.get_text(' ',strip=True)+' '+a['href']).lower() for x in ['avanti','indietro','esporta','esporta','export','scarica','csv','page']):
-                      print('LINK',str(a)[:600],flush=True)
+              print('PAGE',path,r.status_code,len(r.content), flush=True)
+              for f in s.find_all('form'): print('FORM',str(f)[:3500],flush=True)
+              for a in s.find_all('a',href=True):
+                  if 'elaborazioni/' in a['href']: print('LINK',str(a)[:350],flush=True)
               for script in s.find_all('script'):
                   t = script.get_text()
-                  if any(x in t.lower() for x in ['ajax','export','page','datatables','paginate']):
-                      print('SCRIPT',t[:3500],flush=True)
-                  elif script.get('src'):
-                      print('JS',script['src'],flush=True)
+                  if len(t)>1500:
+                      print('INLINE',len(t),repr(t[:1600]),'TAIL',repr(t[-500:]),flush=True)
+                  elif any(x in t.lower() for x in ['export','esporta','ajax','jqplot']):
+                      print('SHORT',repr(t[:1800]),flush=True)
+              for table in s.find_all('table'):
+                  rows = [[c.get_text(' ',strip=True) for c in tr.find_all(['td','th'])] for tr in table.find_all('tr')]
+                  if rows and rows[0] == ['Data/ora','Valore (mm)']: print('ROWS',repr(rows),flush=True)
           PY
