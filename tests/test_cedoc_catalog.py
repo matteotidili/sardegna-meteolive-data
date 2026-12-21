@@ -56,6 +56,25 @@ def aggregates(code, sensor, today="2.80", three="6.60", four="6.80"):
         <tr><td>Pioggia cumulata in quattro giorni</td><td>{four} mm</td></tr></table>""", "html.parser")
 
 
+def continuous(code, sensor, gap=False, reset=False):
+    end = dt.datetime(2026, 11, 26, 11, 35)
+    start = end - dt.timedelta(hours=97)
+    points = []
+    for minute in range(97 * 60 + 1):
+        when = start + dt.timedelta(minutes=minute)
+        age = end - when
+        amount = (0.2 if age <= dt.timedelta(hours=95) else 0) + (3.8 if age <= dt.timedelta(hours=71) else 0) + (2.8 if age <= dt.timedelta(hours=47) else 0)
+        if gap and minute == 100:
+            continue
+        if reset and minute == 200:
+            amount = 0
+        points.append([when.strftime("%Y-%m-%d %H:%M"), round(amount, 2)])
+    raw = json.dumps(points, separators=(",", ":"))[1:-1]
+    return BeautifulSoup(f"""<table><tr><td>Codice stazione</td><td>{code}</td></tr>
+        <tr><td>Codice sensore</td><td>{sensor}</td></tr></table>
+        <script>var plot = $.jqplot('chart',[[{raw}]],{{}});</script>""", "html.parser")
+
+
 def geo(code, value):
     return {"type": "Feature", "geometry": {"type": "Point", "coordinates": [8.56, 39.30]},
             "properties": {"StatNum": int(code), "StatName": "Iglesias",
@@ -118,8 +137,8 @@ class CedocCollectorTests(unittest.TestCase):
         self.assertEqual({p for p in client.requested if p.startswith("/stazione/")}, {f"/stazione/{c}" for c in STATIONS})
         self.assertEqual(report["status"], "degraded")
         self.assertIn("2 stazioni con misure su 3", report["warning"])
-        self.assertEqual(report["coverage"], {"censused": 3, "succeeded": 1, "failed": 2, "partial": 0,
-                                             "updated": 1, "unreachable": 1, "with_value": 2,
+        self.assertEqual(report["coverage"], {"censused": 3, "succeeded": 1, "failed": 2, "partial": 1,
+                                             "updated": 1, "unreachable": 2, "with_value": 2,
                                              "without_value": 1, "fresh": 1, "older": 1})
         self.assertEqual(rows[a]["variables"]["rain_48h"]["value"], 53.8)
         self.assertEqual(rows[a]["last"], "2026-11-26T09:35:00Z")
@@ -168,64 +187,71 @@ class CedocCollectorTests(unittest.TestCase):
         self.assertEqual(len(cedoc.data_file(cedoc.SITES)["stations"]), 3)
         self.assertFalse(cedoc.LAST_VALID.exists())
 
-    def test_calendar_aggregates_are_direct_and_validated(self):
+    def test_continuous_series_matches_exact_rolling_windows(self):
         code, sensor = STATIONS[0], SENSORS[0]
-        self.assertEqual(cedoc.read_aggregates(aggregates(code, sensor), code, sensor),
-                         {"rain_today": 2.8, "rain_3d": 6.6, "rain_4d": 6.8})
-        self.assertEqual(cedoc.read_aggregates(aggregates(code, sensor, "0", "0", "0"), code, sensor)["rain_4d"], 0)
-        self.assertNotIn("rain_3d", cedoc.read_aggregates(aggregates(code, sensor, "0", "n.d.", "4"), code, sensor))
-        for three, four in (("9", "8"), ("-1", "8")):
-            with self.assertRaises(ValueError):
-                cedoc.read_aggregates(aggregates(code, sensor, "0", three, four), code, sensor)
+        expected = cedoc.measure(2.8, dt.datetime(2026, 11, 26, 10, 35, tzinfo=dt.timezone.utc), NOW, cedoc.BASE)
+        observed, values = cedoc.read_continuous(continuous(code, sensor), code, sensor, NOW, expected)
+        self.assertEqual(cedoc.stamp(observed), "2026-11-26T10:35:00Z")
+        self.assertEqual(values, {"rain_3d": 6.6, "rain_4d": 6.8})
+        self.assertEqual(cedoc.rolling_metadata("rain_4d", observed)["period_start"], "2026-11-22T10:35:00Z")
         with self.assertRaises(ValueError):
-            cedoc.read_aggregates(aggregates(code, sensor), code, SENSORS[1])
+            cedoc.read_continuous(continuous(code, sensor), code, SENSORS[1], NOW, expected)
+        with self.assertRaises(ValueError):
+            cedoc.read_continuous(continuous(code, sensor, gap=True), code, sensor, NOW, expected)
+        with self.assertRaises(ValueError):
+            cedoc.read_continuous(continuous(code, sensor, reset=True), code, sensor, NOW, expected)
+        with self.assertRaises(ValueError):
+            cedoc.read_continuous(continuous(code, sensor), code, sensor, NOW, {**expected, "value": 0})
+        with self.assertRaises(ValueError):
+            cedoc.read_continuous(continuous(code, sensor), code, sensor, NOW, {**expected, "observed_at": "2026-11-26T09:35:00Z"})
 
-    def test_calendar_windows_survive_outage_and_keep_original_period(self):
+    def test_rolling_windows_survive_outage_and_keep_original_period(self):
         code, sensor = STATIONS[0], SENSORS[0]
         path = f"/sensore/{code}/{sensor}/20207"
+        series = f"/elaborazioni/{code}/{sensor}/20207"
         client = FakeClient({f"/stazione/{code}": station(code, sensor, "26-11-2026 11:35 2.8 mm nelle ultime 48 h"),
-                             path: aggregates(code, sensor)})
+                             path: daily(code, sensor, "2.8"), series: continuous(code, sensor)})
         report = cedoc.acquire(client)
         self.assertTrue(cedoc.validate(report))
         row = next(r for r in report["stations"] if r["station_id"] == code)
-        self.assertEqual(row["variables"]["rain_3d"]["period_start"], "2026-11-23T23:00:00Z")
-        self.assertEqual(row["variables"]["rain_4d"]["period_start"], "2026-11-22T23:00:00Z")
+        self.assertEqual(row["variables"]["rain_3d"]["period_start"], "2026-11-23T10:35:00Z")
+        self.assertEqual(row["variables"]["rain_4d"]["period_start"], "2026-11-22T10:35:00Z")
         self.assertEqual(row["variables"]["rain_4d"]["value"], 6.8)
         self.assertEqual(client.requested.count(path), 1)
+        self.assertEqual(client.requested.count(series), 1)
         outage = cedoc.acquire(FakeClient({}))
         saved = next(r for r in outage["stations"] if r["station_id"] == code)["variables"]["rain_4d"]
         self.assertTrue(saved["retained"])
         self.assertEqual(saved["observed_at"], "2026-11-26T10:35:00Z")
-        self.assertEqual(saved["source_url"], cedoc.BASE + path)
+        self.assertEqual(saved["source_url"], cedoc.BASE + series)
 
-    def test_calendar_start_and_freshness_follow_rome_midnight_and_dst(self):
-        observed = dt.datetime(2026, 3, 30, 0, 30, tzinfo=dt.timezone.utc)
-        self.assertEqual(cedoc.calendar_metadata("rain_3d", observed)["period_start"], "2026-03-27T23:00:00Z")
+    def test_calendar_values_are_never_relabelled_as_rolling(self):
+        code, sensor = STATIONS[0], SENSORS[0]
+        old = {"stations": [{"station_id": code, "sensor_id": sensor, "variables": {
+            "rain_3d": {"value": 10, "observed_at": "2026-11-26T10:35:00Z", "window_kind": "calendar_days",
+                        "source_url": cedoc.BASE + f"/sensore/{code}/{sensor}/20207"}}}]}
+        self.assertNotIn((code, sensor), cedoc.saved_measurements([old], {code: [sensor]}, NOW))
         before = dt.datetime(2026, 11, 26, 22, 59, tzinfo=dt.timezone.utc)
         after = dt.datetime(2026, 11, 26, 23, 1, tzinfo=dt.timezone.utc)
-        self.assertEqual(cedoc.freshness(before, after, False, "rain_3d"), "historic")
-        self.assertEqual(cedoc.calendar_metadata("rain_4d", after)["local_day"], "2026-11-27")
+        self.assertEqual(cedoc.freshness(before, after, False, "rain_today"), "historic")
+        self.assertEqual(cedoc.freshness(before, after, False, "rain_3d"), "fresh")
+        self.assertEqual(cedoc.rolling_metadata("rain_3d", after)["period_start"], "2026-11-23T23:01:00Z")
 
-    def test_multiple_sensors_use_their_own_series_timestamp(self):
+    def test_multiple_sensors_use_their_own_series(self):
         code, first, second = STATIONS[0], SENSORS[0], "99999"
         page = station(code, first, "26-11-2026 11:35 2.8 mm nelle ultime 48 h")
         page.append(page.new_tag("a", href=f"/idrografico/sensore/{code}/{second}/20207"))
-        def series(sensor, clock):
-            return BeautifulSoup(f"""<table><tr><td>Codice stazione</td><td>{code}</td>
-                <td>Codice sensore</td><td>{sensor}</td></tr></table><table>
-                <tr><td>Data/ora</td><td>Valore (mm)</td></tr>
-                <tr><td>26-11-2026 {clock}</td><td>10.0</td></tr></table>""", "html.parser")
         pages = {f"/stazione/{code}": page}
-        for sensor, clock, amount in ((first, "11:30", "6.60"), (second, "11:32", "7.00")):
-            pages[f"/elaborazioni/{code}/{sensor}/20207"] = series(sensor, clock)
-            pages[f"/sensore/{code}/{sensor}/20207"] = aggregates(code, sensor, "2", amount, "8")
+        for sensor in (first, second):
+            pages[f"/elaborazioni/{code}/{sensor}/20207"] = continuous(code, sensor)
+            pages[f"/sensore/{code}/{sensor}/20207"] = daily(code, sensor, "2.8")
         report = cedoc.acquire(FakeClient(pages))
         rows = {r["sensor_id"]: r for r in report["stations"] if r["station_id"] == code}
-        self.assertEqual(rows[first]["variables"]["rain_3d"]["observed_at"], "2026-11-26T10:30:00Z")
-        self.assertEqual(rows[second]["variables"]["rain_3d"]["observed_at"], "2026-11-26T10:32:00Z")
-        self.assertEqual(rows[second]["variables"]["rain_3d"]["value"], 7)
-        self.assertEqual(rows[second]["variables"]["rain_3d"]["observed_at_basis"], "sensor_latest_observation")
-        self.assertIsNone(rows[first]["variables"]["rain_48h"]["value"])
+        for sensor in (first, second):
+            self.assertEqual(rows[sensor]["variables"]["rain_3d"]["value"], 6.6)
+            self.assertEqual(rows[sensor]["variables"]["rain_3d"]["observed_at_basis"], "sensor_continuous_series")
+            self.assertIsNone(rows[sensor]["variables"]["rain_48h"]["value"])
+
 
 
 if __name__ == "__main__":
