@@ -28,6 +28,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/monitor_station_health.py
+            /data/stations.json
+            /data/meteonetwork.json
+            /data/am.json
+            /data/ecowitt.json
+            /data/cedoc.json
+            /data/wunderground.json
+            /data/wunderground_app_api_health.json
+            /data/local_stations.json
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
