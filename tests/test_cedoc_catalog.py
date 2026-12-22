@@ -211,6 +211,17 @@ class CedocCollectorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             cedoc.read_continuous(continuous(code, sensor), code, sensor, NOW, {**expected, "observed_at": "2026-11-26T10:36:00Z"})
 
+    def test_audit_reproduces_rolling_amounts_from_original_counters(self):
+        code, sensor = STATIONS[0], SENSORS[0]
+        audit = {}
+        end, amounts = cedoc.counter_windows(continuous(code, sensor), code, sensor, NOW, audit=audit)
+        self.assertEqual(cedoc.parse_iso(audit["end"]), end)
+        for hours, amount in [(48, 2.8), (72, 6.6), (96, 6.8)]:
+            start = audit["starts"][hours]
+            self.assertEqual(end - cedoc.parse_iso(start["at"]), dt.timedelta(hours=hours))
+            self.assertAlmostEqual(audit["counter"] - start["counter"], amount)
+            self.assertAlmostEqual(amounts[hours], amount)
+
     def test_counter_boundaries_and_partial_windows(self):
         code, sensor = STATIONS[0], SENSORS[0]
         def counter(points):

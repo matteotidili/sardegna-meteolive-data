@@ -324,7 +324,7 @@ def rolling_metadata(variable, observed):
             "period_start": stamp(observed - dt.timedelta(hours=hours))}
 
 
-def counter_windows(soup, code, sensor, fetched, reference=None):
+def counter_windows(soup, code, sensor, fetched, reference=None, *, audit=None):
     """Difference the source cumulative series at exact elapsed-hour boundaries."""
     fields = table_fields(soup)
     if fields.get("codicestazione", fields.get("codicestatione")) != code or fields.get("codicesensore") != sensor:
@@ -356,6 +356,8 @@ def counter_windows(soup, code, sensor, fetched, reference=None):
         pending = {start.replace(tzinfo=None): hours for hours, start in boundaries.items()
                    if start.utcoffset() == end.utcoffset()}
         differences = {}
+        if audit is not None:
+            audit.update(end=stamp(observed), counter=total, starts={})
         later, high = end.replace(tzinfo=None), total
         for label, amount in reversed(points[:end_index]):
             when = dt.datetime.fromisoformat(label)
@@ -373,6 +375,9 @@ def counter_windows(soup, code, sensor, fetched, reference=None):
                 result = round(total - value, 2)
                 if number(result, 0, 1800) is not None:
                     differences[hours] = result
+                    if audit is not None:
+                        audit["starts"][hours] = {"at": stamp(boundaries[hours]), "counter": value,
+                                                  "plateau": when != boundary}
             if not pending:
                 break
             later, high = when, value
@@ -384,12 +389,18 @@ def counter_windows(soup, code, sensor, fetched, reference=None):
 def verified_windows(soup, code, sensor, fetched, expected=None, *, multiple=False):
     # The station summary provides a common reference instant, even for
     # multiple gauges. Its amount belongs to just one of those gauges.
-    observed, differences = counter_windows(soup, code, sensor, fetched, expected)
+    audit = {} if os.getenv("GITHUB_ACTIONS") == "true" else None
+    observed, differences = counter_windows(soup, code, sensor, fetched, expected, audit=audit)
     if expected and not multiple and (48 not in differences or abs(differences[48] - expected["value"]) > 0.051):
         raise ValueError("La serie continua non riproduce il cumulato CEDOC a 48 ore")
     amounts = {key: differences[hours] for key, hours in ROLLING_HOURS.items() if hours in differences}
     if not amounts:
         raise ValueError("Nessuna finestra CEDOC verificabile")
+    if audit is not None:
+        # Keep the original boundary readings in the job log for independent
+        # verification without downloading the series again or growing the feed.
+        print("CEDOC_COUNTER " + json.dumps(dict(audit, station=code, sensor=sensor,
+              station_48h=expected["value"] if expected else None), separators=(",", ":")), flush=True)
     return observed, amounts, differences.get(48)
 
 
