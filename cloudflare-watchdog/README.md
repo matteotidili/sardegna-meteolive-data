@@ -22,9 +22,9 @@ Il Worker resta separato da `sardegna-meteolive-arome` e non usa D1 o KV: i data
 1. In Cloudflare crea un token distinto, per il solo account corretto, con il template **Edit Cloudflare Workers**; limita il permesso alla risorsa `sardegna-meteolive-watchdog` se la schermata permette la selezione del singolo Worker. Non concedere permessi D1, KV, DNS, Billing o zone.
 2. Nel repository GitHub aggiungi il token come secret `CLOUDFLARE_STATIONS_API_TOKEN`. Riutilizza la variabile già presente `CLOUDFLARE_ACCOUNT_ID`; non cambiare `CLOUDFLARE_API_TOKEN`.
 3. Avvia il workflow manuale **Deploy station watchdog**. Questo deploya il sorgente versionato in `cloudflare-watchdog/` sul Worker già separato da AROME e conserva il secret runtime `GITHUB_ACTIONS_TOKEN`.
-4. Verifica in Cloudflare **Settings → Triggers** il cron `* * * * *`; nei log del Worker gli esiti `monitor_pending`, `monitor_recent`, `monitor_dispatched` o `error`; nel riepilogo Actions consulta freschezza e metriche per rete.
+4. Verifica in Cloudflare **Settings → Triggers** il cron `*/5 * * * *`. Controlla nei log del Worker gli esiti `monitor_pending`, `monitor_recent`, `monitor_dispatched` o `error`; nel riepilogo Actions consulta freschezza e metriche per rete.
 
-Il token API GitHub `GITHUB_ACTIONS_TOKEN` già configurato nel Worker resta necessario per leggere i dataset e avviare i workflow. **Il codice su GitHub non modifica da solo il Worker già distribuito**: il nuovo workflow di deploy richiede il secret Cloudflare dedicato descritto sopra.
+Il token API GitHub `GITHUB_ACTIONS_TOKEN` già configurato nel Worker resta necessario per leggere le esecuzioni e avviare il monitor. La pubblicazione automatica su main riguarda soltanto le modifiche a sorgente, configurazione Wrangler o package.json.
 
 ## Test e limiti
 
