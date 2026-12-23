@@ -27,6 +27,16 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/update_station_history.py
+            /tests/test_station_history.py
+            /data/station_history_24h.json
+            /data/stations.json
+            /data/am.json
+            /data/ecowitt.json
+            /data/meteonetwork.json
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

@@ -26,6 +26,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/update_rain48.py
+            /data/stations.json
+            /data/weatherlink.json
+            /data/wunderground.json
+            /data/rain_history.json
+            /data/rain_48h.json
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

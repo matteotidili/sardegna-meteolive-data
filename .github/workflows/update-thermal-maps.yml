@@ -31,6 +31,19 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/thermal_maps/
+            /tests/test_thermal_maps.py
+            /config/thermal/
+            /data/thermal/
+            /data/local_stations.json
+            /data/meteoproject.json
+            /data/stations.json
+            /data/am.json
+            /data/ecowitt.json
+            /data/meteonetwork.json
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
