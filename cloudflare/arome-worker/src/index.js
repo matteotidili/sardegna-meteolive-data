@@ -359,9 +359,14 @@ export class SatelliteArchive {
     // Migrate once on creation so readers retain their timeline across deployment.
     ctx.blockConcurrencyWhile(async () => {
       const state=await this.load();
-      if (!state.initialized && !state.bootstrapAfter) {
-        try { await this.bootstrap(state,{lists:0},Date.now()); }
-        catch { console.error("Archive migration deferred to cron"); }
+      if (!state.initialized && !state.directAttempt) {
+        try {
+          state.bootstrapAfter=0;
+          await this.bootstrap(state,{lists:0},Date.now());
+        } catch (error) {
+          console.error("Migration",error.name);
+          await this.importKnown(state, Date.now());
+        }
       }
     });
   }
@@ -426,6 +431,38 @@ export class SatelliteArchive {
     } finally { this.busy = false; }
   }
 
+  async importKnown(state,now) {
+    // When LIST is unavailable, inspect the exact 10-minute keys once.
+    // Cancel binary streams immediately after their metadata arrives.
+    state.directAttempt=true;
+    const day=utcDay(now).replaceAll("-","");
+    const stats=today(state,now);
+    stats.reads++;
+    const old=await this.kv.get(SATELLITE_PACK_PREFIX+"usage/"+day,{type:"json"}).catch(()=>null);
+    if (old) stats.imported=(old.packageWrites||0)+(old.counterWrites||0)+(old.legacyTtlWrites||0);
+    const latest=Math.floor(now/600000)*600000;
+    const jobs=[];
+    for (let t=latest;t>=now-WINDOW;t-=600000) {
+      for (const region of Object.keys(SATELLITE_REGIONS)) jobs.push({region,stamp:satelliteCompactTime(t)});
+    }
+    await mapConcurrent(jobs,4,async ({region,stamp})=>{
+      const key=satellitePackageKey(region,stamp);
+      if (state.packs.some(p=>p.key===key)) return;
+      stats.reads++;
+      try {
+        const {metadata,value}=await this.kv.getWithMetadata(key,{type:"stream"});
+        await value?.cancel();
+        const ids=(metadata?.products||[]).flatMap(item=>{
+          const [prod,time]=item.split("@");
+          return time===stamp && Object.hasOwn(SATELLITE_FORMATS,prod) ? [stamp+"/"+region+"/"+prod] : [];
+        });
+        if (ids.length) state.packs.push({key,stamp,ids,bytes:metadata.bytes||0,expires:stampMs(stamp)+WINDOW});
+      } catch { stats.errors++; }
+    });
+    state.initialized=true;
+    await this.save(state);
+  }
+
   async bootstrap(state, m, now) {
     // One migration from the old four-hour archive. Only the initial migration and scheduled recovery may enumerate.
     // Retry an unavailable LIST only on the next hour, with a bounded page count.
@@ -437,7 +474,7 @@ export class SatelliteArchive {
     do {
       m.lists++;
       today(state,now).lists++;
-      const page = await this.kv.list({prefix:"sat/", limit:1000, ...(cursor ? {cursor} : {})});
+      const page = await this.kv.list({prefix:"sat/v2/", limit:1000, ...(cursor ? {cursor} : {})});
       entries.push(...page.keys);
       if (page.list_complete !== false) break;
       if (!page.cursor || m.lists >= 2) throw Error("incomplete migration");
