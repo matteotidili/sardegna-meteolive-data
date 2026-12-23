@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['cloudflare-watchdog/**', '.github/workflows/deploy-station-watchdog.yml']
+    paths: ['cloudflare-watchdog/src/**', 'cloudflare-watchdog/wrangler.toml', 'cloudflare-watchdog/package.json']
 
 concurrency:
   group: deploy-station-watchdog

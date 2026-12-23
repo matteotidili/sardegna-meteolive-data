@@ -102,7 +102,7 @@ def evaluate(now):
             age = (now-checked).total_seconds()/60 if checked and checked <= now else None
             info["checked_at"] = data.get("checked_at") or data.get("generated_at")
             info["acquisition_age_min"] = age
-            info["recovery_due"] = age is None or age >= 5
+            info["recovery_due"] = age is None or age >= 4  # clock ticks every 5 min, allow collection latency
             if age is None or age >= 15:
                 info["status"] = "acquisition_stale"
             elif not count:
@@ -136,7 +136,7 @@ def evaluate(now):
     checked = parse_time(local_data.get("checked_at") or local_data.get("generated_at"))
     check_age = (now - checked).total_seconds()/60 if checked and checked <= now else None
     fresh = age is not None and age <= 10 and isinstance(iglesias.get("temp"), (int, float))
-    local_check_stale = check_age is None or check_age >= 8
+    local_check_stale = check_age is None or check_age >= 4
     local_measure = station_age_stats(local_rows, now, 60, (
         "temp", "rh", "pressure_hpa", "dewpoint_c", "wind_kmh", "gust_kmh",
         "rain_today", "rain_rate", "rain_48h"))
@@ -243,7 +243,7 @@ def self_repair(report, now):
         (("Ecowitt",), "update-ecowitt.yml", 4),
         (("CEDOC",), "update-cedoc.yml", 12),
         # One local sweep covers all local feeds and MeteoProject.
-        (("Stazioni locali",), "update-local-stations.yml", 8),
+        (("Stazioni locali",), "update-local-stations.yml", 4),
     ]
     shared = None
     def active(run):
@@ -253,6 +253,13 @@ def self_repair(report, now):
                   report[n]["status"] == "stale")]
         if not stale:
             continue
+        if workflow == "update-meteohub.yml":
+            # A partial extraction may have refreshed only MNW. Its timestamp
+            # enforces the same provider cooldown without refreshing DPCN.
+            mnw_age=report.get("MeteoNetwork",{}).get("acquisition_age_min")
+            if mnw_age is not None and 0 <= mnw_age < 9:
+                print("MONITOR: estrazione condivisa recente, DPCN ancora in ritardo",flush=True)
+                continue
         runs=github("GET","/actions/workflows/"+workflow+"/runs?per_page=12").get("workflow_runs",[])
         if any(active(x) for x in runs):
             print("MONITOR: già attivo o in coda",workflow,flush=True)

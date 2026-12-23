@@ -138,6 +138,7 @@ class MonitorTests(unittest.TestCase):
         self.write("data/stations.json", [
             {"temp":12,"last":(NOW-timedelta(hours=4)).isoformat()}])
         report=monitor.evaluate(NOW)
+        report["MeteoNetwork"]["acquisition_age_min"]=60
         calls=[]
         def fake_api(method,path,payload=None):
             calls.append((method,path))
@@ -179,6 +180,13 @@ class MonitorTests(unittest.TestCase):
                 monitor.self_repair(report,NOW)
                 self.assertTrue(all(c.args[0]=="GET" for c in api.call_args_list))
 
+    def test_fresh_mnw_prevents_redundant_extraction_when_dpcn_is_absent(self):
+        report=monitor.evaluate(NOW)
+        report["DPCN"]["recovery_due"]=True
+        with patch.object(monitor,"github") as api:
+            monitor.self_repair(report,NOW)
+            api.assert_not_called()
+
     def test_issue_change_throttling(self):
         self.write("data/stations.json", [
             {"temp":12,"last":(NOW-timedelta(hours=4)).isoformat()}])
@@ -209,6 +217,7 @@ class MonitorTests(unittest.TestCase):
         self.write("data/stations.json", [
             {"temp":12,"last":(NOW-timedelta(hours=4)).isoformat()}])
         report=monitor.evaluate(NOW)
+        report["MeteoNetwork"]["acquisition_age_min"]=60
         summary=Path(self.tmp.name)/"summary.md"
         calls=[]
         output=io.StringIO()

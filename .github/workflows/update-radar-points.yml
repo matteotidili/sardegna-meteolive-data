@@ -7,7 +7,7 @@ on:
   workflow_run:
     workflows:
       - 'Sorveglia e ripristina automaticamente le reti di stazioni'
-      - 'Aggiorna dati MeteoHub'
+      # Il monitor avvia già MeteoHub. Un secondo trigger duplicava la stessa scansione.
     types: [completed]
   push:
     branches: [main]
