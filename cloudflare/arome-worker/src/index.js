@@ -399,12 +399,17 @@ export class SatelliteArchive {
 
   async run(slot) {
     if (!Number.isSafeInteger(slot)) throw Error("invalid slot");
-    if (this.busy) return {slot, outcome:"overlap", duplicates:1};
+    if (this.busy) {
+      this.overlaps=(this.overlaps||0)+1;
+      return {slot, outcome:"overlap", duplicates:1};
+    }
     this.busy = true;
     try {
       const now = Date.now();
       const state = await this.load();
       if (slot <= state.lastSlot || now-slot >= SATELLITE_CRON_INTERVAL_MS) {
+        today(state,now).duplicates++;
+        await this.save(state);
         return {slot, outcome:"duplicate-or-late", duplicates:1};
       }
       state.lastSlot = slot;
@@ -423,6 +428,9 @@ export class SatelliteArchive {
         m.errors++;
         m.reason = e.name === "TimeoutError" ? "timeout" : (m.phase || "archive");
       }
+      m.duplicates=this.overlaps||0;
+      this.overlaps=0;
+      today(state,now).duplicates+=m.duplicates;
       m.durationMs = Date.now()-now;
       today(state, now).errors += m.errors;
       state.recent = [...state.recent.slice(-11),m];
@@ -527,8 +535,10 @@ export class SatelliteArchive {
     const xml=await caps.text();
     const present=new Set(livePacks(state,now).flatMap(p=>p.ids));
     const slots=new Map();
+    m.latestSource={};
     for (const [product,definition] of Object.entries(SATELLITE_FORMATS)) {
       const times=satelliteLayerTimes(xml,definition.layer,now);
+      m.latestSource[product]=times[0]??null;
       if (!times.length) m.errors++;
       for (const time of times) {
         if (Date.parse(time)<now-WINDOW) continue;
@@ -544,15 +554,33 @@ export class SatelliteArchive {
       }
     }
     if (m.errors===Object.keys(SATELLITE_FORMATS).length) throw Error("invalid catalog");
-    // Process a single timestamp at a time to bound memory. Prefer the latest frames.
-    for (const stamp of [...slots.keys()].sort().reverse()) {
-      const jobs=slots.get(stamp);
-      if (m.requested+jobs.length>32 || Date.now()-now>180000 || m.attempts>=6) {
-        m.deferred+=jobs.length;
-        continue;
+    // Several products are published at different times. Start slow RGB overviews
+    // alongside the other jobs, instead of serializing their network timeouts.
+    const queue=[...slots.keys()].sort().reverse();
+    const deadline=Math.min(now+245000,m.slot+270000);
+    m.failures=[];
+    const slow=j=>j.region==="overview" && (j.product==="geocolour" || j.product==="cloudtype");
+    while (queue.length) {
+      const jobs=[];
+      const stamps=[];
+      while (queue.length && stamps.length<6-m.attempts) {
+        const batch=slots.get(queue[0]);
+        if (jobs.length+batch.length>12 || m.requested+jobs.length+batch.length>32) break;
+        stamps.push(queue.shift());
+        jobs.push(...batch);
+      }
+      if (!jobs.length || Date.now()>deadline-15000) {
+        m.deferred+=jobs.length+queue.reduce((n,t)=>n+slots.get(t).length,0);
+        break;
       }
       m.phase="images";
-      const images=await mapConcurrent(jobs,5,async job=>{
+      // Keep at least three connections available for the latest lighter frames.
+      const heavy=jobs.filter(slow);
+      const ordered=[...heavy.slice(0,2),...jobs.filter(j=>!slow(j)),...heavy.slice(2)];
+      const download=async job=>{
+        const stamp=job.compactTime;
+        const remaining=deadline-Date.now();
+        if (remaining<5000) { m.deferred++; return null; }
         const id=recordId(job);
         const def=SATELLITE_FORMATS[job.product];
         const attempts=state.retry[id]?.attempts||0;
@@ -560,11 +588,11 @@ export class SatelliteArchive {
         m.requested++;
         try {
           const res=await fetch(satellitePackSourceUrl(job.product,job.region,stamp),{
-            cf:{cacheTtl:0},signal:AbortSignal.timeout(Math.max(1,Math.min(45000,now+220000-Date.now()))),
+            cf:{cacheTtl:0},signal:AbortSignal.timeout(Math.min(slow(job)?190000:70000,remaining)),
           });
           if (!res.ok || res.headers.get("Content-Type")?.split(";")[0].toLowerCase()!==def.format) {
             await res.body?.cancel();
-            throw Error("invalid response");
+            throw Error("HTTP "+res.status);
           }
           const bytes=new Uint8Array(await res.arrayBuffer());
           if (!validImageBytes(bytes,def.format) || bytes.length>SATELLITE_MAX_VALUE_BYTES) throw Error("invalid bytes");
@@ -573,14 +601,31 @@ export class SatelliteArchive {
           delete state.retry[id];
           return {...job,mime:def.format,layer:def.layer,style:def.style,width,height,
             projection:"EPSG:3857",bounds:area.bounds,bytes};
-        } catch {
+        } catch (error) {
           m.errors++;
+          const reason=/^HTTP [0-9]{3}$/.test(error.message) ? error.message : error.name;
+          m.failures.push({id,reason});
           state.retry[id]={attempts:attempts+1,after:now+Math.min(4,2**attempts)*SATELLITE_CRON_INTERVAL_MS-30000};
           return null;
         }
+      };
+      // Publish each completed timestamp immediately. Serialize reservations
+      // and confirmations even when other downloads finish during a KV put.
+      const pending=new Map(stamps.map(t=>[t,{left:slots.get(t).length,records:[]}]));
+      let writes=Promise.resolve(), failure;
+      await mapConcurrent(ordered,5,async job=>{
+        const image=await download(job);
+        const batch=pending.get(job.compactTime);
+        if (image) batch.records.push(image);
+        if (--batch.left || !batch.records.length) return;
+        writes=writes.then(async()=>{
+          if (failure) return;
+          try { await this.commit(state,m,job.compactTime,batch.records); }
+          catch (error) { failure=error; }
+        });
       });
-      const records=images.filter(Boolean);
-      if (records.length) await this.commit(state,m,stamp,records);
+      await writes;
+      if (failure) throw failure;
     }
     delete m.phase;
   }
@@ -672,7 +717,7 @@ async function satelliteFrameResponse(request, env, resource, origin) {
   // to the WMS and make an archived product appear to bypass Cloudflare.
   try {
     const upstream = await fetch(satellitePackSourceUrl(product, resource.region, resource.compactTime), {
-      method: request.method, signal: AbortSignal.timeout(45000),
+      method: request.method, signal: AbortSignal.timeout(120000),
       cf: { cacheTtl: 0 },
     });
     const expectedType = SATELLITE_FORMATS[product].format;
@@ -786,7 +831,7 @@ async function satelliteManifestResponse(env, origin) {
 async function satelliteDetailResponse(request, resource, origin) {
   try {
     const upstream = await fetch(satelliteDetailSourceUrl(resource), {
-      method: request.method, signal: AbortSignal.timeout(45000),
+      method: request.method, signal: AbortSignal.timeout(120000),
       cf: { cacheTtl: 60, cacheEverything: true },
     });
     const expectedType = SATELLITE_FORMATS[resource.product].format;

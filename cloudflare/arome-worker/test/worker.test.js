@@ -397,3 +397,34 @@ test("one immutable delta per timestamp, restart, partial writes, retries, UTC r
   assert.equal(c.state().packs.length,2);
   assert.equal(lists,1);
 });
+
+test("failed migration reads only known archive keys, once, and never invents regional coverage", async t => {
+  const now=Date.parse("2026-12-23T14:49:48Z");
+  t.mock.method(Date,"now",()=>now);
+  let reads=0,lists=0;
+  const stamp="20261223T1420Z";
+  const kv={
+    async list(){ lists++; throw Error("unavailable"); },
+    async get(){ reads++; return {packageWrites:400,counterWrites:136}; },
+    async getWithMetadata(key,{type}){
+      assert.equal(type,"stream");
+      reads++;
+      if (!key.endsWith(stamp+".smpk")) return {value:null,metadata:null};
+      return {value:new ReadableStream(),metadata:{bytes:300,products:[
+        "ir105@"+stamp, "retired@"+stamp, ...(key.includes("overview") ? ["vis06@"+stamp] : [])
+      ]}};
+    },
+  };
+  const a=attach({SATELLITE_FRAMES:kv});
+  await a.ready;
+  const b=attach({SATELLITE_FRAMES:kv},a.state());
+  await b.ready;
+  const manifest=await (await satelliteManifestResponse(b.env,"")).json();
+  assert.equal(manifest.listOperations,0);
+  assert.equal(manifest.products.length,5);
+  assert.equal(manifest.products.find(p=>p.product==="ir105").frames.length,1);
+  assert.equal(manifest.products.find(p=>p.product==="vis06").frames.length,0);
+  assert.equal(lists,1);
+  assert.equal(reads,49);
+  assert.equal(b.state().days["2026-12-23"].imported,536);
+});
