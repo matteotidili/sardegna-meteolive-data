@@ -29,6 +29,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/workflows/check-arome-cycle.yml
+            /scripts/check_arome_cycle.py
+            /scripts/arome_numeric_release.py
+            /tests/test_arome_watch.py
+            /data/arome/forecast.json
+            /data/arome/forecast-complete.json
+            /data/arome/staging/*.json
       - name: Test del controllo leggero
         run: python3 -m unittest discover -s tests -p 'test_arome_watch.py' -v
       - name: Verifica nuove scadenze e avvia solo corse complete
