@@ -385,17 +385,30 @@ def aggregate(raw, now=None):
 def should_skip_recent_run():
     if str(os.environ.get("FORCE_UPDATE","")).lower() in {"1","true","yes"}:
         return False
-    for path in (OUT,Path("data/meteonetwork.json")):
+    # Il monitor anticipa di un minuto per tenere conto della coda Actions.
+    # Un job avviato rapidamente non deve perdere l'intero ciclo successivo.
+    now = datetime.now(UTC)
+    ages = []
+    for path in (OUT, Path("data/meteonetwork.json")):
         try:
-            ts=json.loads(path.read_text(encoding="utf-8")).get("checked_at")
-            if not ts: continue
-            age=(datetime.now(UTC)-parse_dt(ts).astimezone(UTC)).total_seconds()/60
-            if 0 <= age < MIN_RUN_INTERVAL_MIN:
-                print(f"Salto aggiornamento: ultimo controllo {age:.1f} min fa")
-                return True
-        except (OSError,ValueError,TypeError):
+            ts = json.loads(path.read_text(encoding="utf-8")).get("checked_at")
+            if ts:
+                age = (now - parse_dt(ts).astimezone(UTC)).total_seconds()
+                if age >= 0:
+                    ages.append(age)
+        except (OSError, ValueError, TypeError):
             continue
+    if not ages:
+        return False
+    remaining = MIN_RUN_INTERVAL_MIN * 60 - min(ages)
+    if remaining > 60:
+        print(f"Salto aggiornamento: ultimo controllo {min(ages)/60:.1f} min fa")
+        return True
+    if remaining > 0:
+        print(f"Attendo {remaining:.1f} s per rispettare il limite MeteoHub", flush=True)
+        time.sleep(remaining)
     return False
+
 
 def preserve_missing_stations(result):
     """Non perdere una postazione se oggi MeteoHub non ne pubblica la misura.

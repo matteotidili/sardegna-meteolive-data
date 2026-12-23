@@ -43,6 +43,21 @@ class MeteoHubRefreshTests(unittest.TestCase):
             finally:
                 os.chdir(old)
 
+    def test_fast_dispatch_respects_latest_shared_timestamp_without_skipping_cycle(self):
+        import json
+        fixed = when("2026-12-23T17:25:41Z")
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fixed.astimezone(tz)
+        for seconds, skip, delay in [(576, False, 24), (539, True, 0), (600, False, 0)]:
+            records = [json.dumps({"checked_at": (fixed-timedelta(seconds=n)).isoformat()})
+                       for n in (1200, seconds)]
+            with patch.object(M, "datetime", Clock), patch.dict(M.os.environ, {"FORCE_UPDATE":"false"}), \
+                    patch.object(Path, "read_text", side_effect=records), patch.object(M.time, "sleep") as pause:
+                self.assertEqual(M.should_skip_recent_run(), skip)
+                self.assertEqual(pause.call_args_list, [call(delay)] if delay else [])
+
     def test_rate_under_default_ten_per_hour(self):
         self.assertGreater(M.MIN_RUN_INTERVAL_MIN,6)
         self.assertLessEqual(M.MIN_RUN_INTERVAL_MIN,10)
