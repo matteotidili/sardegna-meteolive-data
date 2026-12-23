@@ -45,6 +45,44 @@ function rangeAllowed(value) {
   return Number.isSafeInteger(start) && Number.isSafeInteger(end) && end >= start && end - start < 2 * 1024 * 1024;
 }
 
+// The edge keeps immutable indexes and exact byte intervals, never whole packs.
+// Cache API stores a range as its own 200 object. Restore its original 206
+// and Content-Range before adding the CORS headers for this particular caller.
+async function numericAsset(resource, request, ctx) {
+  const cache = globalThis.caches?.default;
+  const range = request.headers.get("Range");
+  const bounded = range && resource.filename.endsWith(".pack");
+  const index = !range && resource.filename.endsWith(".index.json");
+  const load = () => fetchReleaseAsset(resource.tag, resource.filename, request);
+  if (!cache || request.method !== "GET" || request.headers.has("If-Range") || !(bounded || index)) {
+    return load();
+  }
+  const key = new Request(new URL(request.url).origin + "/__internal/numeric-v1/" +
+    resource.tag + "/" + resource.filename + "/" + (range || "index"));
+  const hit = await cache.match(key).catch(() => null);
+  const marker = "X-Archive-Byte-Range";
+  if (hit && hit.status === 200 && (index || hit.headers.has(marker))) {
+    const headers = new Headers(hit.headers);
+    if (bounded) headers.set("Content-Range", headers.get(marker));
+    headers.delete(marker);
+    headers.set("X-Numeric-Cache", "HIT");
+    return new Response(hit.body, { status: index ? 200 : 206, headers });
+  }
+  const asset = await load();
+  if (asset.status !== (index ? 200 : 206)) return asset;
+  const copy = asset.clone();
+  const headers = new Headers(copy.headers);
+  if (bounded) {
+    headers.set(marker, headers.get("Content-Range"));
+    headers.delete("Content-Range");
+  }
+  const store = cache.put(key, new Response(copy.body, { headers })).catch(() => {});
+  if (ctx?.waitUntil) ctx.waitUntil(store);
+  else await store;
+  asset.headers.set("X-Numeric-Cache", "MISS");
+  return asset;
+}
+
 async function fetchReleaseAsset(tag, filename, request) {
   const range = request.headers.get("Range");
   const headers = new Headers();
@@ -867,7 +905,7 @@ export default {
       if (result.outcome==="error") throw Error("Satellite acquisition failed: "+result.reason);
     }));
   },
-  async fetch(request, env = {}) {
+  async fetch(request, env = {}, ctx) {
     const origin = request.headers.get("Origin") || "";
     if (request.method === "OPTIONS") {
       if (origin !== ORIGIN) return response(403, "Origin not allowed", origin);
@@ -899,7 +937,7 @@ export default {
     if (!resource) return response(404, "Unknown AROME asset", origin);
     if (!rangeAllowed(request.headers.get("Range"))) return response(416, "A single bounded byte range is required", origin, { "Accept-Ranges": "bytes" });
     try {
-      const upstream = await fetchReleaseAsset(resource.tag, resource.filename, request);
+      const upstream = await numericAsset(resource, request, ctx);
       const headers = corsHeaders(origin);
       upstream.headers.forEach((value, key) => headers.set(key, value));
       headers.set("Access-Control-Allow-Origin", origin === ORIGIN ? ORIGIN : "*");

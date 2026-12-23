@@ -13,3 +13,7 @@ Leggere /satellite-status e controllare recent e utcDays a giornata UTC conclusa
 ## Ripristino
 
 Per la versione precedente del watchdog usare 8b27620d-5651-445c-9204-f6350324e0fb e ripristinare separatamente il Cron precedente. Per AROME la versione precedente è d213c718-4a99-4915-896a-d7c98ecdfcd0. Una migrazione Durable Objects può impedire il rollback diretto. In questo caso ripubblicare il sorgente precedente conservando binding, migrazione e classe esportata, sospendendo il nuovo produttore. Non eliminare namespace o pacchetti. Il vecchio lettore vede i pacchetti v2 fino alla loro scadenza e usa WMS come riserva. Preferire una correzione in avanti che mantenga la lettura v3 e lo storico. Per GitHub ripristinare solo i file interessati con nuovi commit, senza riscrivere main né i dati dei collector.
+
+## Cache numerica
+
+La Cache API conserva per tag e nome soltanto gli indici immutabili e gli intervalli esatti dei pacchetti richiesti. Un intervallo validato è un oggetto interno separato. Il proxy restituisce al chiamante lo stato 206 e il Content-Range originale. Le richieste If-Range, HEAD e i pacchetti interi passano direttamente alla sorgente. Gli errori e le risposte incomplete non alimentano la cache. La diagnostica HTTP X-Numeric-Cache distingue HIT e MISS senza scritture KV.

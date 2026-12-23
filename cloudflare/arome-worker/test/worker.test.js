@@ -428,3 +428,46 @@ test("failed migration reads only known archive keys, once, and never invents re
   assert.equal(reads,49);
   assert.equal(b.state().days["2026-12-23"].imported,536);
 });
+
+test("numeric edge isolates intervals, keeps exact 206, CORS and skips errors and If-Range", async () => {
+  const savedFetch = globalThis.fetch, savedCaches = globalThis.caches;
+  const entries = new Map();
+  let calls = 0, reject = true;
+  globalThis.caches = {default:{
+    match: async key => entries.get(key.url)?.clone(),
+    put: async (key, value) => {
+      assert.equal(value.status, 200);
+      assert.equal(value.headers.has("Content-Range"), false);
+      entries.set(key.url, value);
+    },
+  }};
+  globalThis.fetch = async (_, {headers}) => {
+    calls++;
+    if (reject) return new Response(null, {status:429});
+    if (!headers.has("Range")) return Response.json({schema_version:1});
+    const interval = headers.get("Range").split("=")[1];
+    return new Response(new Uint8Array([Number(interval.split("-")[0]), 8, 7]), {
+      status:206, headers:{"Content-Length":"3","Content-Range":"bytes "+interval+"/30"}
+    });
+  };
+  const get = (file, headers = {}) => worker.fetch(new Request("https://worker.test/numeric/"+tag+"/"+file, {headers}));
+  try {
+    const index = pack.replace(".pack", ".index.json");
+    assert.equal((await get(index)).status,429);
+    assert.equal(entries.size,0);
+    reject = false;
+    assert.equal((await get(index)).status,200);
+    assert.equal((await get(index)).headers.get("X-Numeric-Cache"),"HIT");
+    await get(pack,{Range:"bytes=0-2"});
+    await get(pack,{Range:"bytes=3-5"});
+    const res = await get(pack,{Range:"bytes=0-2",Origin:"https://matteotidili.github.io"});
+    assert.equal(calls,4);
+    assert.equal(res.headers.get("Access-Control-Allow-Origin"),"https://matteotidili.github.io");
+    assert.equal(res.status,206);
+    assert.equal(res.headers.get("Content-Range"),"bytes 0-2/30");
+    assert.deepEqual([...new Uint8Array(await res.arrayBuffer())],[0,8,7]);
+    await get(pack,{Range:"bytes=0-2","If-Range":'"revision"'});
+    assert.equal(calls,5);
+    assert.equal(entries.size,3);
+  } finally { globalThis.fetch=savedFetch; globalThis.caches=savedCaches; }
+});
