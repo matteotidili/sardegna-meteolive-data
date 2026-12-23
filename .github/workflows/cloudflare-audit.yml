@@ -1,0 +1,22 @@
+name: Cloudflare deployment and UTC KV audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['scripts/cloudflare_audit.py', '.github/workflows/cloudflare-audit.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /scripts/cloudflare_audit.py
+      - run: python3 scripts/cloudflare_audit.py
+        env:
+          CF_ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_STATION: ${{ secrets.CLOUDFLARE_STATIONS_API_TOKEN }}
