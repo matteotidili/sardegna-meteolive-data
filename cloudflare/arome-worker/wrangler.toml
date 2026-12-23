@@ -9,3 +9,15 @@ id = "099b92d77c2b4baba83975183e7629f1"
 
 [triggers]
 crons = ["*/5 * * * *"]
+
+[[durable_objects.bindings]]
+name = "ARCHIVE"
+class_name = "SatelliteArchive"
+
+[[migrations]]
+tag = "mtg-index-v1"
+new_sqlite_classes = ["SatelliteArchive"]
+
+[observability.logs]
+enabled = true
+invocation_logs = true

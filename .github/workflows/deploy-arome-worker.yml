@@ -23,6 +23,8 @@ jobs:
         working-directory: cloudflare/arome-worker
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: cloudflare/arome-worker
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -34,6 +36,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: cloudflare/arome-worker
       - name: Deploy free Workers endpoint
         id: deploy
         uses: cloudflare/wrangler-action@v4
@@ -56,6 +60,7 @@ jobs:
             let sha;
             try {
               const { data } = await github.rest.repos.getContent({ owner: context.repo.owner, repo: context.repo.repo, path });
+              if (JSON.parse(Buffer.from(data.content, "base64").toString()).url === url.origin) return;
               sha = data.sha;
             } catch (error) {
               if (error.status !== 404) throw error;

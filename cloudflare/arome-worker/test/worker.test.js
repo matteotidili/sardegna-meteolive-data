@@ -2,8 +2,21 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker, { pathParts, rangeAllowed, satellitePathParts, satellitePackageKey, encodeSatellitePack,
   decodeSatellitePack, satellitePackSourceUrl, satelliteDetailPathParts, satelliteDetailSourceUrl,
-  captureSatelliteFrames, satelliteManifestResponse } from "../src/index.js";
+  SatelliteArchive, captureSatelliteFrames, satelliteManifestResponse } from "../src/index.js";
 
+function attach(env, initial) {
+  let stored=initial, ready;
+  const storage={
+    get:async()=>structuredClone(stored),
+    put:async(k,v)=>{stored=structuredClone(v);},
+  };
+  const instance=new SatelliteArchive({storage,blockConcurrencyWhile:fn=>{ready=fn();}},env);
+  env.ARCHIVE={idFromName:x=>x,get:()=>({fetch:async(url,init)=>{
+    await ready;
+    return instance.fetch(new Request(url,init));
+  }})};
+  return {env,ready,state:()=>structuredClone(stored)};
+}
 const tag = "arome-numeric-20261202T06Z";
 const pack = "arome-t2m-20261202T06Z.pack";
 
@@ -15,7 +28,20 @@ test("accepts only matching release assets and known parameters", () => {
 
 test("accepts immutable progressive shard releases and rejects cross-shard asset names", () => {
   const run = "20261203T120000Z";
-  const tag = `arome-numeric-${run}-h04-06`;
+  function attach(env, initial) {
+  let stored=initial, ready;
+  const storage={
+    get:async()=>structuredClone(stored),
+    put:async(k,v)=>{stored=structuredClone(v);},
+  };
+  const instance=new SatelliteArchive({storage,blockConcurrencyWhile:fn=>{ready=fn();}},env);
+  env.ARCHIVE={idFromName:x=>x,get:()=>({fetch:async(url,init)=>{
+    await ready;
+    return instance.fetch(new Request(url,init));
+  }})};
+  return {env,ready,state:()=>structuredClone(stored)};
+}
+const tag = `arome-numeric-${run}-h04-06`;
   const pack = `arome-t2m-${run}-h04-06.pack`;
   assert.deepEqual(pathParts(new URL(`https://worker.test/numeric/${tag}/${pack}`)), { tag, filename: pack });
   assert.deepEqual(pathParts(new URL(`https://worker.test/numeric/arome-numeric-${run}-r2/arome-t2m-${run}.pack`)), {
@@ -102,6 +128,10 @@ test("satellite archive route extracts byte-identical JPEG and transparent PNG f
     assert.equal(options.type, "arrayBuffer");
     return pack.buffer.slice(pack.byteOffset, pack.byteOffset + pack.byteLength);
   } } };
+  attach(env,{initialized:true,packs:[{stamp:time,ids:[time+"/sardegna/ir105"],key:satellitePackageKey("sardegna",time),expires:Infinity}]});
+  const realNow=Date.now;
+  Date.now=()=>Date.parse("2026-12-05T16:30:00Z");
+  try {
   for (const [product, ext, mime, bytes] of [["ir105", "jpg", "image/jpeg", jpg]]) {
     const url = new URL(`https://worker.test/satellite-frame/${product}/sardegna/${time}.${ext}`);
     assert.deepEqual(satellitePathParts(url), { layer: product, region: "sardegna", compactTime: time });
@@ -115,6 +145,7 @@ test("satellite archive route extracts byte-identical JPEG and transparent PNG f
     assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], [...bytes]);
   }
 
+  } finally { Date.now=realNow; }
   for (const [product, ext] of [["cloudphase", "jpg"], ["snowfog", "jpg"], ["h40b", "png"], ["li", "png"]]) {
     const retiredUrl = new URL(`https://worker.test/satellite-frame/${product}/sardegna/${time}.${ext}`);
     assert.equal(satellitePathParts(retiredUrl), null);
@@ -134,7 +165,7 @@ test("satellite archive route extracts byte-identical JPEG and transparent PNG f
     return new Response(png, { headers: { "Content-Type": "image/png" } });
   };
   const missingEnv = { SATELLITE_FRAMES: { get: async () => null } };
-  const missingRequest = new Request(`https://worker.test/satellite-frame/rdt/sardegna/${time}.png`, {
+  const missingRequest = new Request(`https://worker.test/satellite-frame/cloudtype/sardegna/${time}.png`, {
     headers: { Origin: "https://matteotidili.github.io" },
   });
   try {
@@ -155,13 +186,14 @@ test("satellite status reports archive coverage and quota usage without exposing
   const today = new Date().toISOString().slice(0, 10).replace(/-/g, "");
   const frames = new Map([
     [`sat/v2/sardegna/${stamp}.smpk`, { metadata: { bytes: 100, products: [`vis06@${stamp}`, `ir105@${stamp}`] } }],
-    [`sat/v2/overview/${stamp}.smpk`, { metadata: { bytes: 150, products: [`rdt@${stamp}`] } }],
+    [`sat/v2/overview/${stamp}.smpk`, { metadata: { bytes: 150, products: [`sandwich@${stamp}`] } }],
     [`sat/v2/usage/${today}`, { metadata: { day: today, packageWrites: 2, counterWrites: 1, legacyTtlWrites: 0 } }],
   ]);
   const env = { SATELLITE_FRAMES: {
     list: async ({ prefix }) => ({ list_complete: true, keys: [...frames.entries()]
       .filter(([name]) => name.startsWith(prefix)).map(([name, value]) => ({ name, metadata: value.metadata })) }),
   } };
+  await attach(env).ready;
   const result = await worker.fetch(new Request("https://worker.test/satellite-status", {
     headers: { Origin: "https://matteotidili.github.io" },
   }), env);
@@ -182,7 +214,7 @@ test("satellite manifest retains archived frames through the four-hour KV window
   // the four-hour TTL of the stored KV package.
   const stamp = new Date(Math.floor((Date.now() - 210 * 60_000) / 600_000) * 600_000)
     .toISOString().slice(0, 16).replace(/[-:]/g, "") + "Z";
-  const products = ["ir105", "vis06", "sandwich", "rdt", "geocolour", "cloudtype"];
+  const products = ["ir105", "vis06", "sandwich", "geocolour", "cloudtype"];
   const keys = ["overview", "sardegna"].map((region) => ({
     name: `sat/v2/${region}/${stamp}.smpk`,
     metadata: { products: products.map((product) => `${product}@${stamp}`) },
@@ -193,16 +225,20 @@ test("satellite manifest retains archived frames through the four-hour KV window
     async put() { assert.fail("manifest must not write KV"); },
     async get() { assert.fail("manifest must use listing metadata only"); },
   };
+  const harness=attach({SATELLITE_FRAMES:kv});
+  await harness.ready;
+  assert.equal(calls.length,1);
+  calls.length=0;
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => assert.fail("manifest must not request EUMETSAT");
   try {
     const response = await worker.fetch(new Request("https://worker.test/satellite-manifest", {
       headers: { Origin: "https://matteotidili.github.io" },
-    }), { SATELLITE_FRAMES: kv });
+    }), harness.env);
     const body = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(response.headers.get("X-Satellite-Manifest-Source"), "kv-metadata");
-    assert.equal(calls.length, 1);
+    assert.equal(response.headers.get("X-Satellite-Manifest-Source"), "archive-index");
+    assert.equal(calls.length, 0);
     assert.equal(body.archiveWindowHours, 4);
     assert.deepEqual(body.products.map((item) => item.product), products);
     for (const product of body.products) {
@@ -215,10 +251,10 @@ test("satellite manifest retains archived frames through the four-hour KV window
   }
 });
 
-test("six retained satellite products resolve to their WMS source and native output format", () => {
+test("five retained satellite products resolve to their WMS source and native output format", () => {
   const expected = {
     ir105: ["mtg_fd:ir105_hrfi", "image/jpeg"], vis06: ["mtg_fd:vis06_hrfi", "image/jpeg"],
-    sandwich: ["mtg_fd:ir105_hrfi", "image/png"], rdt: ["msg_fes:rdt", "image/png"],
+    sandwich: ["mtg_fd:ir105_hrfi", "image/png"],
     geocolour: ["mtg_fd:rgb_geocolour", "image/png"], cloudtype: ["mtg_fd:rgb_cloudtype", "image/png"],
   };
   for (const [product, [layer, format]] of Object.entries(expected)) {
@@ -281,200 +317,83 @@ test("detail image proxy accepts bounded native-resolution requests and blocks a
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("satellite capture archives only the six retained products with one KV write per region and time", async () => {
-  const originalFetch = globalThis.fetch;
-  const store = new Map();
-  const mtg10 = "2026-12-05T16:00:00Z/2026-12-05T16:10:00Z/PT10M";
-  const li5 = "2026-12-05T16:00:00Z/2026-12-05T16:20:00Z/PT5M";
-  const rdt15 = "2026-12-05T16:00:00Z/2026-12-05T16:00:00Z/PT15M";
-  const intervals = {
-    "mtg_fd:ir105_hrfi": mtg10, "mtg_fd:vis06_hrfi": mtg10, "mtg_fd:rgb_geocolour": mtg10,
-    "mtg_fd:rgb_cloudtype": mtg10, "mtg_fd:rgb_cloudphase": mtg10, "mtg_fd:rgb_snow": mtg10,
-    "mtg_fd:h40b": mtg10, "mtg_fd:li_afa": li5, "msg_fes:rdt": rdt15,
+test("one immutable delta per timestamp, restart, partial writes, retries, UTC rollover and concurrency", async t => {
+  const now=Date.parse("2026-12-05T16:30:00Z");
+  let clock=now;
+  t.mock.method(Date,"now",()=>clock);
+  const store=new Map();
+  let puts=0,lists=0,requested=0,fail=false,late=false;
+  const kv={
+    list:async()=>{lists++;return {keys:[],list_complete:true};},
+    put:async(key,value,opts)=>{
+      assert.equal(opts.expirationTtl,14400);
+      assert.ok(value.length<25*1024*1024);
+      assert.equal(store.has(key),false);
+      store.set(key,value);
+      puts++;
+      if (fail) throw Error("reply lost");
+    },
+    get:async key=>store.get(key)?.buffer,
   };
-  const xml = Object.entries(intervals).map(([name, interval]) =>
-    // EUMETView places the timestamp range on a parent group Layer for these
-    // products; the Worker must inherit it instead of treating them as empty.
-    `<Layer><Name>group:${name.split(":").at(-1)}</Name><Dimension name="time">${interval}</Dimension><Layer><Name>${name}</Name></Layer></Layer>`).join("");
-  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0x01, 0x02]);
-  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02]);
-  const requested = [];
-  const listPrefixes = [];
-  let putCount = 0;
-  globalThis.fetch = async (input) => {
-    const url = new URL(String(input));
-    if (url.searchParams.get("request") === "GetCapabilities") return new Response(xml, { headers: { "Content-Type": "application/xml" } });
-    requested.push(url);
-    const isPng = url.searchParams.get("format") === "image/png";
-    const body = isPng ? png : jpeg;
-    return new Response(body, { headers: { "Content-Type": isPng ? "image/png" : "image/jpeg" } });
-  };
-  const env = { SATELLITE_FRAMES: {
-    list: async ({ prefix }) => {
-      listPrefixes.push(prefix);
-      return { list_complete: true, keys: [...store.entries()].filter(([name]) => name.startsWith(prefix))
-        .map(([name, value]) => ({ name, metadata: value.metadata })) };
-    },
-    put: async (name, value, options) => {
-      putCount++;
-      store.set(name, { value: typeof value === "string" ? value : new Uint8Array(value), metadata: options.metadata,
-        expirationTtl: options.expirationTtl });
-    },
-    get: async (name) => {
-      const item = store.get(name);
-      return item ? item.value.buffer.slice(item.value.byteOffset, item.value.byteOffset + item.value.byteLength) : null;
-    },
-  } };
-  try {
-    const [result, concurrentResult] = await Promise.all([
-      captureSatelliteFrames(env, Date.parse("2026-12-05T16:30:00Z")),
-      captureSatelliteFrames(env, Date.parse("2026-12-05T16:30:00Z")),
-    ]);
-    assert.deepEqual(concurrentResult, result);
-    assert.equal(result.availableTimes, 2);
-    assert.equal(result.stored, 4);
-    assert.equal(store.size, 5); // four region/time packages plus the daily quota counter
-    assert.ok(result.attemptedSubrequests <= 45, "archive leaves redirect/subrequest headroom under the Free plan limit");
-    assert.equal(result.dailyPackageWrites, 4);
-    assert.equal(result.dailyCounterWrites, 1);
-    assert.equal(result.dailyTotalWritesEstimate, 5);
-    assert.deepEqual(listPrefixes, ["sat/v2/", "sat/v1/"]);
-    assert.equal(requested.some((url) => url.searchParams.get("layers") === "msg_fes:rdt"), true);
-    for (const layer of ["mtg_fd:rgb_cloudphase", "mtg_fd:rgb_snow", "mtg_fd:h40b", "mtg_fd:li_afa"]) {
-      assert.equal(requested.some((url) => url.searchParams.get("layers") === layer), false);
+  t.mock.method(globalThis,"fetch",async raw=>{
+    const params=new URL(raw).searchParams;
+    if (params.get("request")==="GetCapabilities") {
+      const xml=["ir105_hrfi","vis06_hrfi","rgb_geocolour","rgb_cloudtype"].map(name=>{
+        const start=new Date(clock-1200000).toISOString();
+        const end=new Date(clock-600000).toISOString();
+        return `<Layer><Dimension name="time">${start}/${end}/PT10M</Dimension><Layer><Name>mtg_fd:${name}</Name></Layer></Layer>`;
+      }).join("");
+      return new Response(xml);
     }
-    assert.equal(requested.some((url) => url.searchParams.get("layers") === "mtg_fd:rgb_geocolour"), true);
-    assert.deepEqual(JSON.parse(store.get("sat/v2/usage/20261205").value), {
-      day: "20261205", packageWrites: 4, counterWrites: 1, legacyTtlWrites: 0,
-    });
-    const sample = store.get("sat/v2/sardegna/20261205T1610Z.smpk");
-    const decoded = decodeSatellitePack(sample.value.buffer);
-    const infrared = decoded.records.find((record) => record.product === "ir105");
-    assert.deepEqual([...decoded.payload.slice(infrared.offset, infrared.offset + infrared.length)], [...jpeg]);
-    const transparentProduct = decoded.records.find((record) => record.product === "sandwich");
-    assert.equal(transparentProduct.mime, "image/png");
-    assert.equal(decoded.records.some((record) => ["cloudphase", "snowfog", "h40b", "li"].includes(record.product)), false);
-    assert.equal(sample.metadata.bounds[0][0], 37.8);
-    assert.equal(sample.metadata.projection, "EPSG:3857");
-    assert.equal(sample.metadata.time, "2026-12-05T16:10:00Z");
-    assert.equal(sample.metadata.products.includes("ir105@20261205T1610Z"), true);
-    assert.equal(sample.metadata.writesByDay["20261205"], 1);
-    assert.equal(sample.expirationTtl, 4 * 60 * 60);
-    assert.equal(sample.value.byteLength < 25 * 1024 * 1024, true);
-    assert.ok(requested.length < 50);
-
-    const putsAfterFirstCapture = putCount;
-    requested.length = 0;
-    const reused = await captureSatelliteFrames(env, Date.parse("2026-12-05T16:30:00Z"));
-    assert.equal(reused.stored, 0);
-    assert.equal(requested.length, 0, "second capture must make no WMS GetMap requests for archived frames");
-    assert.equal(putCount, putsAfterFirstCapture, "second capture must not rewrite packs or the daily counter");
-    assert.equal(reused.dailyTotalWritesEstimate, result.dailyTotalWritesEstimate);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-test("daily KV quota guard accounts for package and counter writes and preserves a 100-write reserve", async () => {
-  const originalFetch = globalThis.fetch;
-  const requests = [];
-  let puts = 0;
-  const today = "20261205";
-  const usageKey = `sat/v2/usage/${today}`;
-  const usageMetadata = { day: today, packageWrites: 750, counterWrites: 150 };
-  globalThis.fetch = async (input) => {
-    const url = new URL(String(input));
-    if (url.searchParams.get("request") === "GetCapabilities") {
-      const interval = "2026-12-05T16:00:00Z/2026-12-05T16:00:00Z/PT10M";
-      return new Response(`<Layer><Name>mtg_fd:ir105_hrfi</Name><Dimension name="time">${interval}</Dimension></Layer>`);
-    }
-    requests.push(url);
-    throw new Error("GetMap must not run when the KV write budget is exhausted");
-  };
-  const env = { SATELLITE_FRAMES: {
-    list: async ({ prefix }) => ({ list_complete: true, keys: prefix === "sat/v2/" ? [{ name: usageKey, metadata: usageMetadata }] : [] }),
-    put: async () => { puts++; },
-    get: async () => null,
-    delete: async () => { throw new Error("explicit KV deletes are not part of archive expiry"); },
-  } };
-  try {
-    const result = await captureSatelliteFrames(env, Date.parse("2026-12-05T16:30:00Z"));
-    assert.equal(result.dailyTotalWritesEstimate, 900);
-    assert.equal(result.stored, 0);
-    assert.equal(requests.length, 0);
-    assert.equal(puts, 0);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-test("failed package writes are conservatively included in the daily usage record", async () => {
-  const originalFetch = globalThis.fetch;
-  const originalConsoleError = console.error;
-  const putAttempts = [];
-  const interval = "2026-12-05T16:00:00Z/2026-12-05T16:00:00Z/PT10M";
-  globalThis.fetch = async (input) => {
-    const url = new URL(String(input));
-    if (url.searchParams.get("request") === "GetCapabilities") {
-      return new Response(`<Layer><Name>mtg_fd:ir105_hrfi</Name><Dimension name="time">${interval}</Dimension></Layer>`);
-    }
-    return new Response(new Uint8Array([0xff, 0xd8, 0xff]), { headers: { "Content-Type": "image/jpeg" } });
-  };
-  const env = { SATELLITE_FRAMES: {
-    list: async () => ({ list_complete: true, keys: [] }),
-    put: async (name, value, options) => {
-      putAttempts.push(name);
-      if (name.endsWith(".smpk")) throw new Error("simulated KV write failure");
-      assert.equal(name, "sat/v2/usage/20261205");
-      assert.equal(options.expirationTtl, 48 * 60 * 60);
-    },
-    get: async () => null,
-  } };
-  try {
-    console.error = () => {};
-    const result = await captureSatelliteFrames(env, Date.parse("2026-12-05T16:00:00Z"));
-    assert.equal(result.stored, 0);
-    assert.equal(result.dailyPackageWrites, 2);
-    assert.equal(result.dailyCounterWrites, 1);
-    assert.equal(result.dailyTotalWritesEstimate, 3);
-    assert.equal(putAttempts[0], "sat/v2/usage/20261205");
-    assert.equal(putAttempts[1].endsWith(".smpk"), true);
-  } finally {
-    console.error = originalConsoleError;
-    globalThis.fetch = originalFetch;
-  }
-});
-
-test("legacy v1 frames receive an expiry instead of explicit deletion", async () => {
-  const originalFetch = globalThis.fetch;
-  const now = Date.parse("2026-12-05T16:30:00Z");
-  const oldKey = "sat/v1/ir105/sardegna/20261205T1620Z.jpg";
-  const oldBytes = new Uint8Array([0xff, 0xd8, 0xff, 0x01]);
-  const store = new Map([[oldKey, { value: oldBytes, metadata: { bytes: oldBytes.byteLength } }]]);
-  const putAttempts = [];
-  globalThis.fetch = async () => new Response("<Capabilities/>");
-  const env = { SATELLITE_FRAMES: {
-    list: async ({ prefix }) => ({ list_complete: true, keys: [...store.entries()]
-      .filter(([name]) => name.startsWith(prefix)).map(([name, item]) => ({ name, metadata: item.metadata, expiration: item.expiration })) }),
-    get: async (name) => {
-      const value = store.get(name)?.value;
-      return value ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) : null;
-    },
-    put: async (name, value, options) => {
-      putAttempts.push(name);
-      const bytes = typeof value === "string" ? value : new Uint8Array(value);
-      store.set(name, { value: bytes, metadata: options.metadata, expiration: Math.floor(now / 1000) + options.expirationTtl });
-    },
-    delete: async () => { throw new Error("legacy expiration must not use delete"); },
-  } };
-  try {
-    const result = await captureSatelliteFrames(env, now);
-    assert.equal(result.dailyLegacyTtlWrites, 1);
-    assert.equal(result.dailyTotalWritesEstimate, 2);
-    assert.deepEqual([...store.get(oldKey).value], [...oldBytes]);
-    assert.equal(store.get(oldKey).expiration, Math.floor(now / 1000) + 13_800);
-    assert.deepEqual(putAttempts, ["sat/v2/usage/20261205", oldKey]);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+    requested++;
+    if (late && params.get("layers")==="mtg_fd:rgb_cloudtype") return new Response("",{status:503});
+    const mime=params.get("format");
+    return new Response(new Uint8Array(mime==="image/png"?[137,80,78,71,13,10,26,10]:[255,216,255]),{headers:{"Content-Type":mime}});
+  });
+  const a=attach({SATELLITE_FRAMES:kv});
+  await a.ready;
+  const [first,other]=await Promise.all([captureSatelliteFrames(a.env,clock),captureSatelliteFrames(a.env,clock)]);
+  assert.equal(first.outcome,"ok");
+  assert.equal(other.outcome,"overlap");
+  assert.equal(first.acquired,20);
+  assert.equal(puts,2);
+  assert.equal(requested,20);
+  assert.equal(decodeSatellitePack([...store.values()][0].buffer).records.length,10);
+  const b=attach({SATELLITE_FRAMES:kv},a.state());
+  assert.equal((await captureSatelliteFrames(b.env,clock)).duplicates,1);
+  const repeat=await captureSatelliteFrames(b.env,clock+1);
+  assert.equal(repeat.unchanged,20);
+  assert.equal(repeat.writes,0);
+  assert.equal(lists,1);
+  assert.equal(puts,2);
+  clock+=600000;
+  late=true;
+  const part=await captureSatelliteFrames(b.env,clock);
+  assert.equal(part.outcome,"partial");
+  assert.equal(part.acquired,8);
+  late=false;
+  fail=true;
+  clock+=600000;
+  const lost=await captureSatelliteFrames(b.env,clock);
+  assert.equal(lost.outcome,"error");
+  assert.equal(lost.attempts,1);
+  assert.equal(lost.writes,0);
+  fail=false;
+  clock+=600000;
+  const recovery=await captureSatelliteFrames(b.env,clock);
+  assert.equal(recovery.recovered,1);
+  assert.equal(recovery.reads,1);
+  assert.equal(recovery.outcome,"ok");
+  const saved=b.state();
+  saved.days["2026-12-05"].attempts=800;
+  const c=attach({SATELLITE_FRAMES:kv},saved);
+  clock+=600000;
+  const capped=await captureSatelliteFrames(c.env,clock);
+  assert.equal(capped.writes,0);
+  assert.equal(capped.outcome,"error");
+  clock+=9*3600000;
+  const fresh=await captureSatelliteFrames(c.env,clock);
+  assert.equal(fresh.writes,2);
+  assert.equal(c.state().packs.length,2);
+  assert.equal(lists,1);
 });

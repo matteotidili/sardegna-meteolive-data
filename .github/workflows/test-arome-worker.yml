@@ -18,6 +18,8 @@ jobs:
         working-directory: cloudflare/arome-worker
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: cloudflare/arome-worker
       - uses: actions/setup-node@v4
         with:
           node-version: 24
