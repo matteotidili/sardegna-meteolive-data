@@ -4,7 +4,7 @@ Questo Cloudflare Worker affianca i workflow GitHub Actions di `matteotidili/sar
 
 ## Funzionamento
 
-- Cloudflare controlla ogni minuto se `monitor-station-health.yml` è terminato o è ancora in coda. Avvia un monitor completato da almeno 4 minuti; il workflow GitHub programmato ogni 10 minuti resta un percorso di riserva.
+- Cloudflare controlla ogni cinque minuti se `monitor-station-health.yml` è terminato o è ancora in coda. Avvia un monitor se sono trascorsi almeno quattro minuti dal precedente avvio e nessuna esecuzione è in corso o in coda. Il workflow GitHub programmato ogni 10 minuti resta un percorso di riserva.
 - Il Worker interroga solo il registro esecuzioni GitHub e avvia il monitor con `workflow_dispatch`; non scarica o elabora i dataset delle stazioni. Il monitor Python legge i JSON già pubblicati.
 - Le soglie di recupero sono differenziate: 9 minuti per MeteoHub e Aeronautica, 5 per Ecowitt, 8 per le stazioni locali e 14 per CEDOC. Il monitor Python avvia i collector separatamente, verifica le esecuzioni recenti e rispetta i lock; i collector mantengono le proprie soglie minime.
 - MeteoHub resta limitata a un controllo ogni 10 minuti dal collector: al massimo 6 estrazioni/ora, contro il valore predefinito documentato di 10/ora. DPCN e MNW continuano a usare una sola estrazione condivisa.
@@ -15,7 +15,7 @@ Questo Cloudflare Worker affianca i workflow GitHub Actions di `matteotidili/sar
 
 ## Deployment e credenziali
 
-Il Worker resta separato da `sardegna-meteolive-arome` e non usa D1 o KV: i dataset JSON GitHub sono già la sorgente condivisa e il fallback. Il carico previsto è 1.440 controlli Worker al giorno, ciascuno con una lettura GitHub; al massimo aggiunge una richiesta di dispatch quando il monitor non è attivo. Sono al massimo 2 subrequest per invocazione, contro il limite Workers Free di 50, e circa 72 chiamate GitHub/ora incluse le invocazioni di monitor. Non vengono creati servizi o risorse a pagamento.
+Il Worker resta separato da `sardegna-meteolive-arome` e non usa D1 o KV: i dataset JSON GitHub sono già la sorgente condivisa e il fallback. Il carico previsto è 288 controlli Worker al giorno, ciascuno con una lettura GitHub; al massimo aggiunge una richiesta di dispatch quando il monitor non è attivo. Sono al massimo 2 subrequest per invocazione, contro il limite Workers Free di 50, e circa 24 chiamate GitHub/ora incluse le invocazioni di monitor. Non vengono creati servizi o risorse a pagamento.
 
 **Mai incollare token o password nel repository, nelle issue o in chat.** Il token Cloudflare già usato per `sardegna-meteolive-arome` non va modificato né riutilizzato: serve un token separato per distribuire questo Worker.
 

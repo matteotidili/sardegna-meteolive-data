@@ -4,7 +4,7 @@ import {ensureMonitorRun, minutesOld} from '../src/worker.js';
 
 const now = Date.parse('2026-11-09T12:30:00Z');
 const env = {GITHUB_ACTIONS_TOKEN:'test-token-not-real'};
-const runsUrl = '/actions/workflows/monitor-station-health.yml/runs?per_page=10';
+const runsUrl = '/actions/workflows/monitor-station-health.yml/runs?branch=main&per_page=30';
 const dispatchUrl = '/actions/workflows/monitor-station-health.yml/dispatches';
 
 function fakeFetch(runs=[], dispatches=[], failureStatus=null) {
@@ -44,14 +44,14 @@ test('non sovrappone un monitor in esecuzione o una richiesta recente',async()=>
   }
 });
 
-test('una coda bloccata oltre 15 minuti non impedisce un nuovo monitor',async()=>{
+test('una coda vecchia non viene sostituita',async()=>{
   const dispatches=[];
   const result=await ensureMonitorRun(env,now,fakeFetch([
     {status:'completed',created_at:'2026-11-09T12:20:00Z'},
     {status:'queued',created_at:'2026-11-09T10:00:00Z'}
   ],dispatches));
-  assert.equal(result.outcome,'monitor_dispatched');
-  assert.deepEqual(dispatches,[{ref:'main'}]);
+  assert.equal(result.outcome,'monitor_pending');
+  assert.deepEqual(dispatches,[]);
 });
 
 test('una nuova coda evita ripetizioni mentre esiste una coda orfana',async()=>{
@@ -73,7 +73,7 @@ test('un monitor in esecuzione non viene sovrapposto neppure dopo 15 minuti',asy
   assert.deepEqual(dispatches,[]);
 });
 
-test('applica quattro minuti di cooldown dopo il completamento',async()=>{
+test('applica quattro minuti di cooldown dalla creazione',async()=>{
   const dispatches=[];
   const result=await ensureMonitorRun(env,now,fakeFetch([
     {status:'completed',created_at:'2026-11-09T12:27:00Z'}
@@ -94,4 +94,8 @@ test('riprende il controllo dopo il cooldown',async()=>{
 test('interrompe il ciclo se manca il token o GitHub risponde con errore',async()=>{
   await assert.rejects(ensureMonitorRun({},now,fakeFetch()),/Missing GITHUB_ACTIONS_TOKEN/);
   await assert.rejects(ensureMonitorRun(env,now,fakeFetch([],[],403)),/HTTP 403/);
+});
+
+test('risposta GitHub incompleta non provoca un dispatch',async()=>{
+  await assert.rejects(ensureMonitorRun(env,now,async()=>Response.json({})),/Invalid/);
 });

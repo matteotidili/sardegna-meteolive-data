@@ -2,6 +2,13 @@ name: Deploy station watchdog
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['cloudflare-watchdog/**', '.github/workflows/deploy-station-watchdog.yml']
+
+concurrency:
+  group: deploy-station-watchdog
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -14,7 +21,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: main
+          sparse-checkout: cloudflare-watchdog
+      - run: npm test
+        working-directory: cloudflare-watchdog
 
       - name: Verifica le credenziali dedicate
         env:

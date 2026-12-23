@@ -6,7 +6,7 @@ const REPOSITORY = 'matteotidili/sardegna-meteolive-data';
 const API_BASE = 'https://api.github.com/repos/' + REPOSITORY;
 const MONITOR_WORKFLOW = 'monitor-station-health.yml';
 const RECENT_COMPLETION_MINUTES = 4;
-const MAX_QUEUE_AGE_MINUTES = 15;
+
 
 export function minutesOld(timestamp, nowMs) {
   const parsed = Date.parse(timestamp);
@@ -17,6 +17,7 @@ export function minutesOld(timestamp, nowMs) {
 async function github(env, path, fetchImpl, init = {}) {
   const response = await fetchImpl(API_BASE + path, {
     ...init,
+    signal: AbortSignal.timeout(12000),
     headers: {
       'Accept':'application/vnd.github+json',
       'Authorization':'Bearer ' + env.GITHUB_ACTIONS_TOKEN,
@@ -33,31 +34,35 @@ async function github(env, path, fetchImpl, init = {}) {
 export async function ensureMonitorRun(env, nowMs = Date.now(), fetchImpl = fetch) {
   if (!env?.GITHUB_ACTIONS_TOKEN) throw new Error('Missing GITHUB_ACTIONS_TOKEN secret');
   const runs = await github(env,
-    '/actions/workflows/' + MONITOR_WORKFLOW + '/runs?per_page=10', fetchImpl);
-  const recent = (runs.workflow_runs || []).find(run => {
-    // Do not let an orphaned queued run suppress monitoring indefinitely.
-    // A new dispatch is rate-limited by the presence of a fresh queued run.
-    if (run.status === 'in_progress') return true;
-    if (['queued', 'requested', 'waiting', 'pending'].includes(run.status)) {
-      return minutesOld(run.created_at, nowMs) < MAX_QUEUE_AGE_MINUTES;
-    }
-    return run.status === 'completed'
-      && minutesOld(run.created_at, nowMs) < RECENT_COMPLETION_MINUTES;
-  });
+    '/actions/workflows/' + MONITOR_WORKFLOW + '/runs?branch=main&per_page=30', fetchImpl);
+  if (!Array.isArray(runs?.workflow_runs)) throw new Error('Invalid workflow response');
+  // Never replace a pending run in GitHub's concurrency group, regardless of age.
+  const recent = runs.workflow_runs.find(run => run.status !== 'completed')
+    ?? runs.workflow_runs.find(run => minutesOld(run.created_at, nowMs) < RECENT_COMPLETION_MINUTES);
   if (recent) {
     const outcome = recent.status === 'completed' ? 'monitor_recent' : 'monitor_pending';
-    console.log(JSON.stringify({workflow:MONITOR_WORKFLOW,outcome,created_at:recent.created_at}));
+
     return {workflow:MONITOR_WORKFLOW,outcome};
   }
 
   await github(env, '/actions/workflows/' + MONITOR_WORKFLOW + '/dispatches', fetchImpl,
     {method:'POST',body:JSON.stringify({ref:'main'})});
-  console.log(JSON.stringify({workflow:MONITOR_WORKFLOW,outcome:'monitor_dispatched'}));
+
   return {workflow:MONITOR_WORKFLOW,outcome:'monitor_dispatched'};
 }
 
 export default {
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(ensureMonitorRun(env));
+    const start = Date.now();
+    const id = controller.scheduledTime;
+    const meta = {id, trigger:'cron', cron:controller.cron, kvOperations:0};
+    // Retry on the next tick. A lost POST response is ambiguous.
+    controller.noRetry?.();
+    ctx.waitUntil(ensureMonitorRun(env, start).then(result => {
+      console.log(JSON.stringify({...meta,...result,durationMs:Date.now()-start}));
+    }).catch(error => {
+      console.error(JSON.stringify({...meta,outcome:'error',durationMs:Date.now()-start}));
+      throw error;
+    }));
   },
 };
