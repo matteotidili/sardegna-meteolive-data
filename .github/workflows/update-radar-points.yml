@@ -31,6 +31,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/update_radar_points.py
+            /tests/test_radar_points.py
+            /data/radar_points/
           ref: main
       - uses: actions/setup-python@v5
         with:

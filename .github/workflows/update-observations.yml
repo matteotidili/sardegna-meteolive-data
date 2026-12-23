@@ -7,10 +7,6 @@ on:
   # I collector rispettano intervalli minimi e orari reali delle osservazioni.
   # I workflow di backup dedicati e il watchdog coprono i ritardi cron.
   # Non concatenare ogni run con altri run: puo' generare code e cancellazioni.
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/update-observations.yml'
   schedule:
     # Controlla ogni 5 minuti; MeteoHub conserva il proprio limite quota.
     # Gli altri collector verificano fonti disponibili a ogni ciclo.
@@ -44,6 +40,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/update_meteohub.py
+            /scripts/update_meteonetwork_hub.py
+            /scripts/publish_meteohub_combined.sh
+            /config/meteonetwork_places.json
+            /data/meteonetwork.json
+            /data/stations.json
+            /scripts/update_am.py
+            /scripts/update_ecowitt.py
+            /data/am.json
+            /data/ecowitt.json
           ref: main
 
       - name: Configura Python
@@ -60,7 +68,7 @@ jobs:
           ECOWITT_DEVICE_MAC: ${{ matrix.network == 'ecowitt' && secrets.ECOWITT_DEVICE_MAC || '' }}
           # Anche il watchdog puo' avviare questo workflow: non deve
           # aggirare le quote minime dei provider.
-          FORCE_UPDATE: ${{ github.event_name == 'push' }}
+          FORCE_UPDATE: 'false'
           NETWORK: ${{ matrix.network }}
         run: python "scripts/update_${NETWORK}.py"
 

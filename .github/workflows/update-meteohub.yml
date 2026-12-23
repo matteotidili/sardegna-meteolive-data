@@ -28,25 +28,27 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/update_meteohub.py
+            /scripts/update_meteonetwork_hub.py
+            /scripts/publish_meteohub_combined.sh
+            /config/meteonetwork_places.json
+            /data/meteonetwork.json
+            /data/stations.json
 
       - name: Configura Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
-      - name: Disattiva e verifica subito le email di successo MeteoHub
-        if: github.event_name == 'push'
-        env:
-          METEOHUB_USERNAME: ${{ secrets.METEOHUB_USERNAME }}
-          METEOHUB_PASSWORD: ${{ secrets.METEOHUB_PASSWORD }}
-          PYTHONPATH: scripts
-        run: python -c 'from update_meteohub import login; login()'
-
       - name: Scarica ed elabora MeteoHub
         env:
           METEOHUB_USERNAME: ${{ secrets.METEOHUB_USERNAME }}
           METEOHUB_PASSWORD: ${{ secrets.METEOHUB_PASSWORD }}
-          FORCE_UPDATE: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[force-meteohub]') }}
+          FORCE_UPDATE: ${{ contains(github.event.head_commit.message, '[force-meteohub]') }}
         run: python scripts/update_meteohub.py
 
       - name: Pubblica insieme DPCN e MeteoNetwork dalla stessa estrazione

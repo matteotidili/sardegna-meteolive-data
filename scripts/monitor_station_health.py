@@ -110,6 +110,8 @@ def evaluate(now):
         if name == "CEDOC":
             checked = parse_time(data.get("checked_at") or data.get("generated_at"))
             age = (now - checked).total_seconds() / 60 if checked and checked <= now else None
+            info["checked_at"] = data.get("checked_at") or data.get("generated_at")
+            info["acquisition_age_min"] = age
             info["recovery_due"] = age is None or age >= 14
             if info["recovery_due"]:
                 info["status"] = "acquisition_stale"
@@ -243,12 +245,41 @@ def self_repair(report, now):
         # One local sweep covers all local feeds and MeteoProject.
         (("Stazioni locali",), "update-local-stations.yml", 8),
     ]
+    shared = None
+    def active(run):
+        return run.get("status") in {"queued", "requested", "waiting", "pending", "in_progress"}
     for networks, workflow, cooldown_min in targets:
         stale = [n for n in networks if report[n].get("recovery_due",
                   report[n]["status"] == "stale")]
         if not stale:
             continue
         runs=github("GET","/actions/workflows/"+workflow+"/runs?per_page=12").get("workflow_runs",[])
+        if any(active(x) for x in runs):
+            print("MONITOR: già attivo o in coda",workflow,flush=True)
+            continue
+        if workflow in ("update-meteohub.yml", "update-am.yml", "update-ecowitt.yml"):
+            if shared is None:
+                shared=github("GET","/actions/workflows/update-observations.yml/runs?per_page=10").get("workflow_runs",[])
+            busy = False
+            for run in filter(active,shared):
+                if run["status"] != "in_progress" or not run.get("id"):
+                    busy = True
+                    break
+                jobs=github("GET",f"/actions/runs/{run['id']}/jobs").get("jobs",[])
+                network=workflow[7:-4]
+                matching=[j for j in jobs if j["name"]=="Aggiorna "+network]
+                if not matching or any(active(j) for j in matching):
+                    busy=True
+                    break
+            if busy:
+                print("MONITOR: ciclo comune in corso",workflow,flush=True)
+                continue
+        failures=0
+        for run in runs[:3]:
+            if run.get("conclusion") not in {"failure","timed_out"}: break
+            failures+=1
+        if failures >= 2:
+            cooldown_min = min(20, cooldown_min * 2)
         if any(t and (now-t).total_seconds()<cooldown_min*60 for t in
                [parse_time(x.get("created_at")) for x in runs]):
             print("MONITOR: tentativo recente per "+workflow+", nessun doppio avvio",flush=True)

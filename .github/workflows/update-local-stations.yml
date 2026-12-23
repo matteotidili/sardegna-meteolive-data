@@ -19,6 +19,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/update_local_stations.py
+            /scripts/update_meteoproject.py
+            /tests/test_local_stations.py
+            /data/local_stations.json
+            /data/meteoproject.json
           ref: main
       - uses: actions/setup-python@v5
         with:

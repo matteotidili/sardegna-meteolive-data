@@ -22,6 +22,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/update_ecowitt.py
+            /data/ecowitt.json
           ref: main
       - name: Configura Python
         uses: actions/setup-python@v5

@@ -27,6 +27,22 @@ def when(iso):
 
 
 class MeteoHubRefreshTests(unittest.TestCase):
+    def test_missing_dpcn_does_not_block_independent_mnw(self):
+        import sys, tempfile, os
+        with patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
+            import update_meteonetwork_hub as mnw
+        old=os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(mnw,"aggregate",return_value={
+                "station_count":5,"generated_at":"2026-12-23T12:00:00Z","stations":[{}]*5}), \
+                patch.object(mnw,"preserve_previous",side_effect=lambda d:d):
+            try:
+                os.chdir(tmp)
+                M.process_networks(b'{"network":"mnw"}')
+                self.assertFalse(M.OUT.exists())
+                self.assertTrue(M.should_skip_recent_run())
+            finally:
+                os.chdir(old)
+
     def test_rate_under_default_ten_per_hour(self):
         self.assertGreater(M.MIN_RUN_INTERVAL_MIN,6)
         self.assertLessEqual(M.MIN_RUN_INTERVAL_MIN,10)

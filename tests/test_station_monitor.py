@@ -170,6 +170,15 @@ class MonitorTests(unittest.TestCase):
             "/actions/workflows/update-local-stations.yml/dispatches")
             for m,p,_ in calls))
 
+    def test_never_replaces_queued_or_running_collector(self):
+        report=monitor.evaluate(NOW)
+        report["CEDOC"]["recovery_due"]=True
+        for status in ("in_progress","queued","waiting","pending","requested"):
+            with patch.object(monitor,"github",return_value={"workflow_runs":[
+                    {"status":status,"created_at":(NOW-timedelta(hours=1)).isoformat()}]}) as api:
+                monitor.self_repair(report,NOW)
+                self.assertTrue(all(c.args[0]=="GET" for c in api.call_args_list))
+
     def test_issue_change_throttling(self):
         self.write("data/stations.json", [
             {"temp":12,"last":(NOW-timedelta(hours=4)).isoformat()}])

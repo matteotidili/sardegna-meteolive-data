@@ -385,20 +385,16 @@ def aggregate(raw, now=None):
 def should_skip_recent_run():
     if str(os.environ.get("FORCE_UPDATE","")).lower() in {"1","true","yes"}:
         return False
-    if not OUT.exists():
-        return False
-    try:
-        prev=json.loads(OUT.read_text(encoding="utf-8"))
-        ts=prev.get("checked_at")
-        if not ts:
-            return False
-        dt=parse_dt(ts)
-        age=(datetime.now(UTC)-dt.astimezone(UTC)).total_seconds()/60
-        if age < MIN_RUN_INTERVAL_MIN:
-            print(f"Salto aggiornamento: ultimo controllo {age:.1f} min fa")
-            return True
-    except Exception:
-        pass
+    for path in (OUT,Path("data/meteonetwork.json")):
+        try:
+            ts=json.loads(path.read_text(encoding="utf-8")).get("checked_at")
+            if not ts: continue
+            age=(datetime.now(UTC)-parse_dt(ts).astimezone(UTC)).total_seconds()/60
+            if 0 <= age < MIN_RUN_INTERVAL_MIN:
+                print(f"Salto aggiornamento: ultimo controllo {age:.1f} min fa")
+                return True
+        except (OSError,ValueError,TypeError):
+            continue
     return False
 
 def preserve_missing_stations(result):
@@ -477,6 +473,37 @@ def preserve_missing_stations(result):
     return result
 
 
+def process_networks(raw):
+    from update_meteonetwork_hub import aggregate as aggregate_mnw, preserve_previous as preserve_mnw
+    checked=datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00","Z")
+    counts=defaultdict(int)
+    for line in unpack(raw).splitlines():
+        try:
+            rec=json.loads(line)
+            name=rec.get("network")
+            counts[name if name in ("dpcn-sardegna","mnw") else "other"]+=1
+        except (ValueError,AttributeError):
+            counts["invalid"]+=1
+    print("Record nell'estrazione", dict(counts))
+    updated=0
+    for name, path, parser, preserve, minimum in (
+        ("DPCN",OUT,aggregate,preserve_missing_stations,60),
+        ("MNW",Path("data/meteonetwork.json"),aggregate_mnw,preserve_mnw,5)):
+        try:
+            result=preserve(parser(raw))
+            if len(result["stations"]) < minimum:
+                raise ValueError("copertura insufficiente")
+        except (RuntimeError, ValueError, TypeError, KeyError) as exc:
+            print(f"::warning::{name} non aggiornabile, orari invariati ({type(exc).__name__})")
+            continue
+        result["checked_at"]=checked
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_text(json.dumps(result,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
+        print(f"{name}: {result['station_count']} stazioni, osservazioni {result['generated_at']}, acquisizione {checked}")
+        updated+=1
+    if not updated:
+        raise RuntimeError("Nessuna rete valida nell'estrazione MeteoHub")
+
 def main():
     if should_skip_recent_run():
         return
@@ -487,28 +514,7 @@ def main():
         print("Download:",filename)
         raw=api("GET","/api/data/"+urllib.parse.quote(str(filename),safe=""),token,timeout=240,parse_json=False)
         if not isinstance(raw,(bytes,bytearray)): raw=json.dumps(raw).encode("utf-8")
-        # Una sola estrazione contiene due reti. Manteniamo due file separati
-        # e il timestamp reale di ciascuna sorgente per la webapp.
-        result=preserve_missing_stations(aggregate(bytes(raw)))
-        result["checked_at"]=datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00","Z")
-        OUT.parent.mkdir(parents=True,exist_ok=True)
-        OUT.write_text(json.dumps(result,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
-        print(f"DPCN: {result['station_count']} stazioni; osservazioni {result['generated_at']}")
-
-        try:
-            # Il parser MNW filtra obbligatoriamente network='mnw';
-            # i record DPCN non vengono quindi duplicati nella rete MNW.
-            from update_meteonetwork_hub import aggregate as aggregate_mnw, preserve_previous as preserve_mnw
-            mnw=preserve_mnw(aggregate_mnw(bytes(raw)))
-            mnw["checked_at"]=result["checked_at"]
-            mnw_path=Path("data/meteonetwork.json")
-            mnw_path.parent.mkdir(parents=True,exist_ok=True)
-            mnw_path.write_text(json.dumps(mnw,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
-            print(f"MNW: {mnw['station_count']} stazioni; osservazioni {mnw['generated_at']}")
-        except (OSError,ValueError,TypeError,KeyError,ImportError) as exc:
-            # Non interrompere DPCN se la sorgente MNW è temporaneamente vuota.
-            # Il JSON MNW precedente e i suoi orari restano invariati.
-            print("MNW: dati non aggiornabili in questo ciclo:",type(exc).__name__,str(exc)[:150])
+        process_networks(bytes(raw))
     finally:
         # Eseguito anche su FAILURE, ERROR, timeout o download non riuscito.
         # Il server può comunque inviare l'email prima della cancellazione:
