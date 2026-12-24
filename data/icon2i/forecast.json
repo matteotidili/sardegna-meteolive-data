@@ -2,8 +2,8 @@
   "model": "ICON-2I",
   "producer": "ItaliaMeteo / ARPAE / CINECA",
   "source": "https://meteohub.agenziaitaliameteo.it/nwp/ICON-2I_SURFACE_PRESSURE_LEVELS",
-  "run_time": "2026-12-23T12:00:00Z",
-  "generated_at": "2026-12-23T21:21:06Z",
+  "run_time": "2026-12-24T00:00:00Z",
+  "generated_at": "2026-12-24T11:30:29Z",
   "forecast_horizon_hours": 72,
   "bounds": [
     [
@@ -395,291 +395,291 @@
   "frames": [
     {
       "lead_hours": 1,
-      "valid_time": "2026-12-23T13:00:00Z"
-    },
-    {
-      "lead_hours": 2,
-      "valid_time": "2026-12-23T14:00:00Z"
-    },
-    {
-      "lead_hours": 3,
-      "valid_time": "2026-12-23T15:00:00Z"
-    },
-    {
-      "lead_hours": 4,
-      "valid_time": "2026-12-23T16:00:00Z"
-    },
-    {
-      "lead_hours": 5,
-      "valid_time": "2026-12-23T17:00:00Z"
-    },
-    {
-      "lead_hours": 6,
-      "valid_time": "2026-12-23T18:00:00Z"
-    },
-    {
-      "lead_hours": 7,
-      "valid_time": "2026-12-23T19:00:00Z"
-    },
-    {
-      "lead_hours": 8,
-      "valid_time": "2026-12-23T20:00:00Z"
-    },
-    {
-      "lead_hours": 9,
-      "valid_time": "2026-12-23T21:00:00Z"
-    },
-    {
-      "lead_hours": 10,
-      "valid_time": "2026-12-23T22:00:00Z"
-    },
-    {
-      "lead_hours": 11,
-      "valid_time": "2026-12-23T23:00:00Z"
-    },
-    {
-      "lead_hours": 12,
-      "valid_time": "2026-12-24T00:00:00Z"
-    },
-    {
-      "lead_hours": 13,
       "valid_time": "2026-12-24T01:00:00Z"
     },
     {
-      "lead_hours": 14,
+      "lead_hours": 2,
       "valid_time": "2026-12-24T02:00:00Z"
     },
     {
-      "lead_hours": 15,
+      "lead_hours": 3,
       "valid_time": "2026-12-24T03:00:00Z"
     },
     {
-      "lead_hours": 16,
+      "lead_hours": 4,
       "valid_time": "2026-12-24T04:00:00Z"
     },
     {
-      "lead_hours": 17,
+      "lead_hours": 5,
       "valid_time": "2026-12-24T05:00:00Z"
     },
     {
-      "lead_hours": 18,
+      "lead_hours": 6,
       "valid_time": "2026-12-24T06:00:00Z"
     },
     {
-      "lead_hours": 19,
+      "lead_hours": 7,
       "valid_time": "2026-12-24T07:00:00Z"
     },
     {
-      "lead_hours": 20,
+      "lead_hours": 8,
       "valid_time": "2026-12-24T08:00:00Z"
     },
     {
-      "lead_hours": 21,
+      "lead_hours": 9,
       "valid_time": "2026-12-24T09:00:00Z"
     },
     {
-      "lead_hours": 22,
+      "lead_hours": 10,
       "valid_time": "2026-12-24T10:00:00Z"
     },
     {
-      "lead_hours": 23,
+      "lead_hours": 11,
       "valid_time": "2026-12-24T11:00:00Z"
     },
     {
-      "lead_hours": 24,
+      "lead_hours": 12,
       "valid_time": "2026-12-24T12:00:00Z"
     },
     {
-      "lead_hours": 25,
+      "lead_hours": 13,
       "valid_time": "2026-12-24T13:00:00Z"
     },
     {
-      "lead_hours": 26,
+      "lead_hours": 14,
       "valid_time": "2026-12-24T14:00:00Z"
     },
     {
-      "lead_hours": 27,
+      "lead_hours": 15,
       "valid_time": "2026-12-24T15:00:00Z"
     },
     {
-      "lead_hours": 28,
+      "lead_hours": 16,
       "valid_time": "2026-12-24T16:00:00Z"
     },
     {
-      "lead_hours": 29,
+      "lead_hours": 17,
       "valid_time": "2026-12-24T17:00:00Z"
     },
     {
-      "lead_hours": 30,
+      "lead_hours": 18,
       "valid_time": "2026-12-24T18:00:00Z"
     },
     {
-      "lead_hours": 31,
+      "lead_hours": 19,
       "valid_time": "2026-12-24T19:00:00Z"
     },
     {
-      "lead_hours": 32,
+      "lead_hours": 20,
       "valid_time": "2026-12-24T20:00:00Z"
     },
     {
-      "lead_hours": 33,
+      "lead_hours": 21,
       "valid_time": "2026-12-24T21:00:00Z"
     },
     {
-      "lead_hours": 34,
+      "lead_hours": 22,
       "valid_time": "2026-12-24T22:00:00Z"
     },
     {
-      "lead_hours": 35,
+      "lead_hours": 23,
       "valid_time": "2026-12-24T23:00:00Z"
     },
     {
-      "lead_hours": 36,
+      "lead_hours": 24,
       "valid_time": "2026-12-25T00:00:00Z"
     },
     {
-      "lead_hours": 37,
+      "lead_hours": 25,
       "valid_time": "2026-12-25T01:00:00Z"
     },
     {
-      "lead_hours": 38,
+      "lead_hours": 26,
       "valid_time": "2026-12-25T02:00:00Z"
     },
     {
-      "lead_hours": 39,
+      "lead_hours": 27,
       "valid_time": "2026-12-25T03:00:00Z"
     },
     {
-      "lead_hours": 40,
+      "lead_hours": 28,
       "valid_time": "2026-12-25T04:00:00Z"
     },
     {
-      "lead_hours": 41,
+      "lead_hours": 29,
       "valid_time": "2026-12-25T05:00:00Z"
     },
     {
-      "lead_hours": 42,
+      "lead_hours": 30,
       "valid_time": "2026-12-25T06:00:00Z"
     },
     {
-      "lead_hours": 43,
+      "lead_hours": 31,
       "valid_time": "2026-12-25T07:00:00Z"
     },
     {
-      "lead_hours": 44,
+      "lead_hours": 32,
       "valid_time": "2026-12-25T08:00:00Z"
     },
     {
-      "lead_hours": 45,
+      "lead_hours": 33,
       "valid_time": "2026-12-25T09:00:00Z"
     },
     {
-      "lead_hours": 46,
+      "lead_hours": 34,
       "valid_time": "2026-12-25T10:00:00Z"
     },
     {
-      "lead_hours": 47,
+      "lead_hours": 35,
       "valid_time": "2026-12-25T11:00:00Z"
     },
     {
-      "lead_hours": 48,
+      "lead_hours": 36,
       "valid_time": "2026-12-25T12:00:00Z"
     },
     {
-      "lead_hours": 49,
+      "lead_hours": 37,
       "valid_time": "2026-12-25T13:00:00Z"
     },
     {
-      "lead_hours": 50,
+      "lead_hours": 38,
       "valid_time": "2026-12-25T14:00:00Z"
     },
     {
-      "lead_hours": 51,
+      "lead_hours": 39,
       "valid_time": "2026-12-25T15:00:00Z"
     },
     {
-      "lead_hours": 52,
+      "lead_hours": 40,
       "valid_time": "2026-12-25T16:00:00Z"
     },
     {
-      "lead_hours": 53,
+      "lead_hours": 41,
       "valid_time": "2026-12-25T17:00:00Z"
     },
     {
-      "lead_hours": 54,
+      "lead_hours": 42,
       "valid_time": "2026-12-25T18:00:00Z"
     },
     {
-      "lead_hours": 55,
+      "lead_hours": 43,
       "valid_time": "2026-12-25T19:00:00Z"
     },
     {
-      "lead_hours": 56,
+      "lead_hours": 44,
       "valid_time": "2026-12-25T20:00:00Z"
     },
     {
-      "lead_hours": 57,
+      "lead_hours": 45,
       "valid_time": "2026-12-25T21:00:00Z"
     },
     {
-      "lead_hours": 58,
+      "lead_hours": 46,
       "valid_time": "2026-12-25T22:00:00Z"
     },
     {
-      "lead_hours": 59,
+      "lead_hours": 47,
       "valid_time": "2026-12-25T23:00:00Z"
     },
     {
-      "lead_hours": 60,
+      "lead_hours": 48,
       "valid_time": "2026-12-26T00:00:00Z"
     },
     {
-      "lead_hours": 61,
+      "lead_hours": 49,
       "valid_time": "2026-12-26T01:00:00Z"
     },
     {
-      "lead_hours": 62,
+      "lead_hours": 50,
       "valid_time": "2026-12-26T02:00:00Z"
     },
     {
-      "lead_hours": 63,
+      "lead_hours": 51,
       "valid_time": "2026-12-26T03:00:00Z"
     },
     {
-      "lead_hours": 64,
+      "lead_hours": 52,
       "valid_time": "2026-12-26T04:00:00Z"
     },
     {
-      "lead_hours": 65,
+      "lead_hours": 53,
       "valid_time": "2026-12-26T05:00:00Z"
     },
     {
-      "lead_hours": 66,
+      "lead_hours": 54,
       "valid_time": "2026-12-26T06:00:00Z"
     },
     {
-      "lead_hours": 67,
+      "lead_hours": 55,
       "valid_time": "2026-12-26T07:00:00Z"
     },
     {
-      "lead_hours": 68,
+      "lead_hours": 56,
       "valid_time": "2026-12-26T08:00:00Z"
     },
     {
-      "lead_hours": 69,
+      "lead_hours": 57,
       "valid_time": "2026-12-26T09:00:00Z"
     },
     {
-      "lead_hours": 70,
+      "lead_hours": 58,
       "valid_time": "2026-12-26T10:00:00Z"
     },
     {
-      "lead_hours": 71,
+      "lead_hours": 59,
       "valid_time": "2026-12-26T11:00:00Z"
     },
     {
-      "lead_hours": 72,
+      "lead_hours": 60,
       "valid_time": "2026-12-26T12:00:00Z"
+    },
+    {
+      "lead_hours": 61,
+      "valid_time": "2026-12-26T13:00:00Z"
+    },
+    {
+      "lead_hours": 62,
+      "valid_time": "2026-12-26T14:00:00Z"
+    },
+    {
+      "lead_hours": 63,
+      "valid_time": "2026-12-26T15:00:00Z"
+    },
+    {
+      "lead_hours": 64,
+      "valid_time": "2026-12-26T16:00:00Z"
+    },
+    {
+      "lead_hours": 65,
+      "valid_time": "2026-12-26T17:00:00Z"
+    },
+    {
+      "lead_hours": 66,
+      "valid_time": "2026-12-26T18:00:00Z"
+    },
+    {
+      "lead_hours": 67,
+      "valid_time": "2026-12-26T19:00:00Z"
+    },
+    {
+      "lead_hours": 68,
+      "valid_time": "2026-12-26T20:00:00Z"
+    },
+    {
+      "lead_hours": 69,
+      "valid_time": "2026-12-26T21:00:00Z"
+    },
+    {
+      "lead_hours": 70,
+      "valid_time": "2026-12-26T22:00:00Z"
+    },
+    {
+      "lead_hours": 71,
+      "valid_time": "2026-12-26T23:00:00Z"
+    },
+    {
+      "lead_hours": 72,
+      "valid_time": "2026-12-27T00:00:00Z"
     }
   ]
 }
