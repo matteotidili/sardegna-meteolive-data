@@ -294,8 +294,54 @@ def self_repair(report, now):
         github("POST","/actions/workflows/"+workflow+"/dispatches",{"ref":"main"})
         print("MONITOR: ripristino automatico richiesto per",", ".join(stale),flush=True)
 
+# Normal and historical age limits in minutes, matching the public client.
+WINDOWS = {"stations": (30,180), "meteonetwork": (90,180), "am": (90,240),
+           "ecowitt": (30,180), "meteoproject": (60,180), "local_stations": (30,180),
+           "mareografico": (30,90), "ron": (30,90), "cedoc": (90,180)}
+
+def audit_rows(now):
+    for network,(fresh,old) in WINDOWS.items():
+        path = Path(f"data/{network}.json")
+        if not path.exists():
+            print(f"::warning::Dataset assente {network}")
+            continue
+        rows = read(str(path)).get("stations") or []
+        for row in rows:
+            if not isinstance(row,dict):
+                continue
+            stamp = parse_time(row.get("last"))
+            age = round((now-stamp).total_seconds()/60,2) if stamp else None
+            reason = ""
+            if age is None or age < -5:
+                state = "non disponibile"
+                reason = "timestamp mancante o invalido" if age is None else "timestamp futuro"
+            elif not any(isinstance(row.get(k),(float,int)) and math.isfinite(row[k])
+                         for k in ("temp","rh","wind_kmh","rain_rate","rain_today","rain_48h",
+                                   "rain_3d","rain_4d","tmin","tmax","sea_level_m","water_temp_c",
+                                   "wave_height_significant_m")):
+                state,reason = "non disponibile","nessuna misura valida"
+            else:
+                state = "aggiornata" if age <= fresh else "in ritardo" if age <= old else "obsoleta"
+            key = row.get("station_id") or f"{row.get('name')}@{row.get('lat')},{row.get('lon')}"
+            yield [network,str(key),row.get("name"),row.get("last"),age,state,reason,fresh,old]
+
+def audit_summary(now):
+    from collections import Counter
+    counts = {name:Counter() for name in WINDOWS}
+    for item in audit_rows(now):
+        counts[item[0]][item[5]] += 1
+        if item[5] != "aggiornata":
+            print("FRESHNESS",json.dumps(item,ensure_ascii=False))
+    for name,c in counts.items():
+        total = sum(c.values())
+        if not total or (c["obsoleta"]+c["non disponibile"])*4 >= total or not c["aggiornata"]:
+            print(f"::warning::{name} - copertura osservazioni da verificare {dict(c)}")
+        print("COPERTURA",name,dict(c))
+
+
 def main():
     now=datetime.now(timezone.utc)
+    audit_summary(now)
     report=evaluate(now)
     for name,v in report.items():
         print("MONITOR",name,v["status"],str(v.get("fresh",0))+"/"+str(v.get("measured",v.get("stations",0))),
