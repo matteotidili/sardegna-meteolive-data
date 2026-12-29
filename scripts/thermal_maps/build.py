@@ -100,6 +100,8 @@ def load_observations(now=None):
             if not (lat < 40.55 and 8.0 <= lon <= 10.3 or lat >= 40.55 and 8.0 <= lon <= 10.3):
                 continue
             age_min = (now - observed).total_seconds() / 60 if observed else 1e9
+            if age_min < -5:
+                continue  # clocks outside the accepted acquisition tolerance
             values = {}
             quality_flags=[]
             for variable in VARIABLES:
