@@ -49,12 +49,16 @@ def number(value):
 
 
 
-def tad_history(now: datetime) -> list[dict]:
+def tad_history(now: datetime, history=()) -> list[dict]:
     """Legge lo storico pubblico TAD e conserva campioni reali ogni 5 minuti."""
     start = now - timedelta(days=7)
+    cutoff = start.timestamp()*1000
+    valid = [p for p in history if cutoff <= p.get("t",0) <= now.timestamp()*1000]
+    if valid:
+        start = max(start, datetime.fromtimestamp(max(p["t"] for p in valid)/1000,timezone.utc)-timedelta(minutes=10))
     params = f"?tMin={start:%Y-%m-%d %H:%M:%S}&tMax={now:%Y-%m-%d %H:%M:%S}&nRec=20000&mode=CSV".replace(" ", "%20")
     rows = csv.DictReader(io.StringIO(get(TAD_API + params)))
-    samples: dict[int, dict] = {}
+    samples = {p["t"]//300000*300000:p for p in valid}
     for row in rows:
         try:
             stamp = datetime.strptime(row["Time(UTC)"], "%d %b %Y %H:%M:%S").replace(tzinfo=timezone.utc)
@@ -62,6 +66,8 @@ def tad_history(now: datetime) -> list[dict]:
             continue
         ms = int(stamp.timestamp() * 1000)
         bucket = ms // (5 * 60_000) * (5 * 60_000)
+        if stamp > now or ms < cutoff or ms < samples.get(bucket,{}).get("t",0) or number(row.get("Level (m)")) is None:
+            continue
         samples[bucket] = {
             "t": ms,
             "sea_level_m": number(row.get("Level (m)")),
@@ -134,7 +140,7 @@ def main() -> None:
 
     # Il dispositivo TAD 214 è un mareografo costiero a Teulada, distinto dalle boe ondometriche.
     try:
-        tad = tad_history(datetime.now(timezone.utc))
+        tad = tad_history(datetime.now(timezone.utc), old.get("ispra-tad-teulada-214", []))
     except Exception as exc:
         print(f"Storico TAD Teulada non raggiungibile: {exc}")
         tad = []
