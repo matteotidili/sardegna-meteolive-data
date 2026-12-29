@@ -184,6 +184,14 @@ def parse_alberti(payload, station=None):
             return None
         return metric_value(daily.get(name.casefold(), {}), kind)
     temperature = field('Temp', 'temperature')
+    if temperature is None and station and 'temp' not in current:
+        pressure = field('Barometer', 'pressure')
+        if pressure is not None and 850 <= pressure <= 1100:
+            # Console alive while the outdoor sensor suite is disconnected.
+            return dict(**station, last=observed.isoformat(), pressure_hpa=pressure,
+                        acquisition_status='pressure_only', temp=None, tmin=None, tmax=None,
+                        rh=None, wind_kmh=None, wind_dir=None, gust_kmh=None,
+                        rain_rate=None, rain_today=None, rain_48h=None)
     if temperature is None or not -60 <= temperature <= 65:
         raise ValueError('Alberti: missing or invalid outdoor temperature')
     rain = next((r for r in payload.get('aggregatedValues', []) if r.get('sensorDataName') == 'Rain'), {})
@@ -1425,6 +1433,8 @@ def fetch_isola_rossa():
 def add_sampled_temperature_extremes(rows, retained):
     """Keep provider daily extrema monotonic and label sampled fallback data."""
     for row in rows:
+        if row.get('acquisition_status') == 'pressure_only':
+            continue
         temp = number_value(row.get('temp'))
         observed = parse_datetime(row.get('last'))
         if observed is None:
@@ -1575,6 +1585,7 @@ def collect(sources, previous):
     # Do not silently turn an instantaneous gust into a daily maximum.
     today = datetime.now(ZoneInfo('Europe/Rome')).date().isoformat()
     for row in rows:
+        if row.get('acquisition_status') == 'pressure_only': continue
         observed = parse_datetime(row.get('last'))
         old = retained.get(row.get('station_id'), {})
         old_day = old.get('gust_day') or (
