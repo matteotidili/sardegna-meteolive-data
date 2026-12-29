@@ -159,13 +159,35 @@ def wait_for_request(token,rid):
     raise TimeoutError(f"Richiesta MeteoHub {rid} ancora {last_status or 'PENDING'} dopo 12 minuti")
 
 def unpack(raw):
-    if raw[:2]==b"\x1f\x8b": return gzip.decompress(raw)
-    if raw[:4]==b"PK\x03\x04":
+    """Normalise all observation files, including separate networks in a ZIP."""
+    if raw.startswith(b"PK\x03\x04"):
         with zipfile.ZipFile(io.BytesIO(raw)) as z:
-            names=[n for n in z.namelist() if n.lower().endswith((".json",".jsonl",".txt"))] or z.namelist()
-            if not names: raise RuntimeError("Archivio MeteoHub vuoto")
-            return z.read(names[0])
-    return raw
+            files=[f for f in z.infolist() if not f.is_dir() and
+                   f.filename.lower().endswith((".json",".jsonl",".ndjson",".txt",".gz"))]
+            if not files: raise RuntimeError("Archivio MeteoHub vuoto")
+            chunks=[z.read(f) for f in files]
+    else:
+        chunks=[raw]
+    unique={}
+    for chunk in chunks:
+        if chunk.startswith(b"\x1f\x8b"):
+            chunk=gzip.decompress(chunk)
+        chunk=chunk.removeprefix(b"\xef\xbb\xbf").strip()
+        if chunk.startswith(b"[") or (chunk.startswith(b"{") and b"\n" in chunk and not chunk.split(b"\n",1)[0].rstrip().endswith(b"}")):
+            try:
+                records=json.loads(chunk)
+            except ValueError:
+                records=None
+            if isinstance(records,dict): records=[records]
+            if isinstance(records,list):
+                for record in records:
+                    if isinstance(record,dict):
+                        unique[json.dumps(record,sort_keys=True,separators=(",",":")).encode()]=None
+                continue
+        for line in chunk.splitlines():
+            if line.strip().startswith(b"{"):
+                unique[line.strip()]=None
+    return b"\n".join(unique)
 
 def parse_dt(s): return datetime.fromisoformat(s.replace("Z","+00:00"))
 
@@ -216,6 +238,7 @@ def aggregate(raw, now=None):
         if rec.get("network")!="dpcn-sardegna": continue
         try: dt=parse_dt(rec["date"])
         except Exception: continue
+        if dt.tzinfo is None or dt > now + timedelta(minutes=5): continue
         max_dt=dt if max_dt is None or dt>max_dt else max_dt
         rows.append((dt,rec))
     if not rows or max_dt is None: raise RuntimeError("Nessuna osservazione dpcn-sardegna")
@@ -490,6 +513,7 @@ def process_networks(raw):
     from update_meteonetwork_hub import aggregate as aggregate_mnw, preserve_previous as preserve_mnw
     checked=datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00","Z")
     counts=defaultdict(int)
+    print("Formato estrazione", "zip" if raw.startswith(b"PK") else "gzip" if raw.startswith(b"\x1f\x8b") else "testo")
     for line in unpack(raw).splitlines():
         try:
             rec=json.loads(line)
