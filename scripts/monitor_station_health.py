@@ -328,7 +328,7 @@ def audit_rows(now):
                 state = "non disponibile"
                 reason = "timestamp mancante o invalido" if age is None else "timestamp futuro"
             elif not any(isinstance(row.get(k),(float,int)) and math.isfinite(row[k])
-                         for k in ("temp","rh","wind_kmh","rain_rate","rain_today","rain_48h",
+                         for k in ("temp","rh","pressure_hpa","wind_kmh","rain_rate","rain_today","rain_48h",
                                    "rain_3d","rain_4d","tmin","tmax","sea_level_m","water_temp_c",
                                    "wave_height_significant_m")):
                 state,reason = "non disponibile","nessuna misura valida"
