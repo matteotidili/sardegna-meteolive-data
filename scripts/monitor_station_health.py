@@ -257,6 +257,27 @@ def self_repair(report, now):
         if not latest or not published or published > now or (now-latest).total_seconds() >= 600 or (now-published).total_seconds() >= 600:
             report[dataset] = {"status":"stale"}
             targets.append(((dataset,), f"update-{dataset}.yml", 10))
+    # Recover skipped schedules only when the source has advanced.
+    for path,workflow,minutes,inputs,field in (
+        ("thermal/latest","update-thermal-maps.yml",5,
+         ("stations","am","ecowitt","meteonetwork","local_stations","meteoproject"),"temp"),
+        ("station_history_24h","update-station-history.yml",15,
+         ("stations","am","ecowitt","meteonetwork"),"temp"),
+        ("rain_48h","update-rain48.yml",15,("stations","weatherlink"),"rain_today"),
+    ):
+        output = Path(f"data/{path}.json")
+        if not output.exists():
+            continue
+        generated = parse_time(read(str(output)).get("generated_at"))
+        if generated and 0 <= (now-generated).total_seconds() < minutes*60:
+            continue
+        stamps = (parse_time(row.get("last")) for name in inputs
+                  for row in read(f"data/{name}.json").get("stations") or []
+                  if isinstance(row,dict) and isinstance(row.get(field),(int,float)))
+        if any(t and 0 <= (now-t).total_seconds() <= 90*60 and
+               (not generated or generated > now or t > generated) for t in stamps):
+            report[path] = {"status":"stale"}
+            targets.append(((path,),workflow,minutes))
     shared = None
     def active(run):
         return run.get("status") in {"queued", "requested", "waiting", "pending", "in_progress"}
