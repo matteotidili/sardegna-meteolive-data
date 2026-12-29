@@ -361,10 +361,17 @@ def audit_rows(now):
 def audit_summary(now):
     from collections import Counter
     counts = {name:Counter() for name in WINDOWS}
+    best = {}
+    rank = {"aggiornata":0, "in ritardo":1, "obsoleta":2, "non disponibile":3}
     for item in audit_rows(now):
-        counts[item[0]][item[5]] += 1
+        # CEDOC may publish several sensors for a single physical station.
+        key = (item[0],item[1])
+        if key not in best or rank[item[5]] < rank[best[key]]:
+            best[key] = item[5]
         if item[5] != "aggiornata":
             print("FRESHNESS",json.dumps(item,ensure_ascii=False))
+    for (name,_),state in best.items():
+        counts[name][state] += 1
     for name,c in counts.items():
         total = sum(c.values())
         if not total or (c["obsoleta"]+c["non disponibile"])*4 >= total or not c["aggiornata"]:
