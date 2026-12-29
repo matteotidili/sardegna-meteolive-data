@@ -143,6 +143,17 @@ class MeteoHubNotificationTests(unittest.TestCase):
                 M.main()
         self.assertFalse(any(entry.args[1]=="/api/data" for entry in request.call_args_list))
 
+class ArchiveTest(unittest.TestCase):
+    def test_split_gzip_and_repeated_file(self):
+        import gzip,io,zipfile,json
+        buf=io.BytesIO()
+        with zipfile.ZipFile(buf,"w") as archive:
+            archive.writestr("a.json",b'{"network":"mnw"}')
+            archive.writestr("b.json.gz",gzip.compress(b'[{"network":"dpcn-sardegna"}]'))
+            archive.writestr("c.json",b'{"network":"mnw"}')
+        self.assertEqual([json.loads(line)["network"] for line in M.unpack(buf.getvalue()).splitlines()],
+                         ["mnw","dpcn-sardegna"])
+
 if __name__=="__main__":
     unittest.main()
 
