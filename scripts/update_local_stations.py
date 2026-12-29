@@ -1199,8 +1199,31 @@ def parse_meana(p):
         rain_rate=rain_rate,rain_48h=None)
 
 
+def parse_meana_live(payload):
+    station = payload['stazioni']['meana']
+    if (station.get('nome') != 'Meana Sardo' or station.get('quota_m') != 588 or
+            station.get('stato') != 'online' or station.get('cache_vecchia')):
+        raise ValueError('Meana unavailable or stale')
+    observed = datetime.strptime(station['aggiornato'], '%Y-%m-%d %H:%M:%S').replace(tzinfo=ZoneInfo('Europe/Rome'))
+    a = station['attuali']
+    extremes = station.get('estremi') or {}
+    temp = number_value(a.get('temp'))
+    if temp is None or not -40 <= temp <= 55:
+        raise ValueError('Invalid Meana temperature')
+    return dict(station_id='meanasardometeo-peldu-murone', name='Meana Sardo – Peldu Murone',
+        lat=39.945278, lon=9.068611, elev=588, location_precision='provider_reported',
+        source_url=MEANA_URL, last=observed.astimezone(timezone.utc).isoformat(),
+        observation_type='MeanaSardoMeteo · Davis Vantage Vue',
+        temp=temp, tmin=number_value(extremes.get('temp_min')), tmax=number_value(extremes.get('temp_max')),
+        rh=number_value(a.get('umid')), pressure_hpa=number_value(a.get('pressione')),
+        wind_kmh=number_value(a.get('vento')), wind_dir=number_value(a.get('dir_gradi')),
+        gust_kmh=number_value(extremes.get('raffica_giorno')),
+        rain_today=number_value((station.get('pioggia') or {}).get('giorno')),
+        rain_rate=number_value(a.get('rain_rate')), rain_48h=None)
+
+
 def fetch_meana():
-    return parse_meana(public_json('https://www.meanasardometeo.it/anemos/dbmeteo-proxy.asp'))
+    return parse_meana_live(public_json('https://mappa.oroseimeteo.it/meana/stazioni_json.php'))
 
 
 def fetch_nolza():
