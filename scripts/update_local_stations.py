@@ -1500,6 +1500,8 @@ def collect(sources, previous):
                 return fetcher(), None
             except Exception as error:
                 last_error = error
+                if isinstance(error, urllib.error.HTTPError) and error.code in (401,403,404,410,429):
+                    break  # wait for the next scheduled cycle
                 if attempt < 2:
                     time.sleep((2, 5)[attempt])
         return None, last_error
@@ -1514,9 +1516,18 @@ def collect(sources, previous):
             except Exception as unexpected:
                 row, error = None, unexpected
             if row is not None:
+                stamp = parse_datetime(row.get('last'))
+                prior = parse_datetime(retained.get(station_id, {}).get('last'))
+                limit = datetime.now(timezone.utc) + timedelta(minutes=5)
+                if (stamp and stamp > limit) or (prior and prior <= limit and (not stamp or stamp < prior)):
+                    print(f'::warning::{station_id}: timestamp futuro, mancante o regressivo')
+                    row, error = None, ValueError('invalid observation time')
+            if row is not None:
                 results[station_id] = row
                 continue
             failures[station_id] = type(error).__name__ if error else 'UnexpectedError'
+            if isinstance(error, urllib.error.HTTPError):
+                print(f'{station_id} HTTP {error.code}')
             if station_id.startswith('panoramicams-') and error is not None:
                 print(f'{station_id} source error: {error!r}')
             if station_id == 'desulo-bakumeteo' and isinstance(error, urllib.error.URLError):
