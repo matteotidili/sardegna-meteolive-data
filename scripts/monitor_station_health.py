@@ -245,6 +245,18 @@ def self_repair(report, now):
         # One local sweep covers all local feeds and MeteoProject.
         (("Stazioni locali",), "update-local-stations.yml", 4),
     ]
+    # ISPRA schedules can be delayed by hours. Reuse this monitor and the
+    # workflow run history, even if a collector returned unchanged data.
+    for dataset in ("mareografico", "ron"):
+        if not Path(f"data/{dataset}.json").exists():
+            continue
+        data = read(f"data/{dataset}.json")
+        stamps = [parse_time(r.get("last")) for r in data.get("stations") or [] if isinstance(r,dict)]
+        latest = max((t for t in stamps if t and t <= now),default=None)
+        published = parse_time(data.get("generated_at"))
+        if not latest or not published or published > now or (now-latest).total_seconds() >= 600 or (now-published).total_seconds() >= 600:
+            report[dataset] = {"status":"stale"}
+            targets.append(((dataset,), f"update-{dataset}.yml", 10))
     shared = None
     def active(run):
         return run.get("status") in {"queued", "requested", "waiting", "pending", "in_progress"}
