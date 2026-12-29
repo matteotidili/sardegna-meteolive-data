@@ -42,6 +42,10 @@ jobs:
             /data/meteoproject.json
             /data/mareografico.json
             /data/ron.json
+            /data/thermal/latest.json
+            /data/station_history_24h.json
+            /data/rain_48h.json
+            /data/weatherlink.json
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
