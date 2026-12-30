@@ -99,3 +99,13 @@ test('interrompe il ciclo se manca il token o GitHub risponde con errore',async(
 test('risposta GitHub incompleta non provoca un dispatch',async()=>{
   await assert.rejects(ensureMonitorRun(env,now,async()=>Response.json({})),/Invalid/);
 });
+
+test('una voce ferma superata da due monitor riusciti non blocca il Cron',async()=>{
+  const dispatches=[];
+  const old={id:1,status:'queued',created_at:'2026-11-09T01:00:00Z',updated_at:'2026-11-09T01:00:01Z'};
+  const done=[10,11].map(h=>({status:'completed',conclusion:'success',created_at:'2026-11-09T'+h+':00:00Z'}));
+  await ensureMonitorRun(env,now,fakeFetch([old,...done],dispatches));
+  assert.equal(dispatches.length,1);
+  await ensureMonitorRun(env,now,fakeFetch([old,...done,{status:'in_progress'}],dispatches));
+  assert.equal(dispatches.length,1);
+});
