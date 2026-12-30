@@ -226,7 +226,7 @@ def is_instantaneous(timerange):
         return False
 
 
-def aggregate(raw, now=None, *, portal=False):
+def aggregate(raw, now=None, *, require_complete_rain=False):
     now=now or datetime.now(UTC)
     text=unpack(raw).decode("utf-8",errors="replace")
     rows=[]; max_dt=None
@@ -373,11 +373,11 @@ def aggregate(raw, now=None, *, portal=False):
             if hourly:
                 rain_coverage="hourly_intervals_partial_midnight_boundary"
         rec["rain_today"]=round(sum(rain_by_time.values()),1) if rain_by_time else None
-        if portal:
-            rec["observed_at"]={code:max(t[0] for t in values).isoformat().replace("+00:00","Z") for code,values in s.items() if values}
-        if portal and rain_by_time and duration==60:
+        rec["observation_times"]={code:max(t[0] for t in values).isoformat().replace("+00:00","Z") for code,values in s.items() if values}
+        if tk_dt: rec["observation_times"][V_TEMP]=tk_dt.isoformat().replace("+00:00","Z")
+        if require_complete_rain and rain_by_time:
             midnight=datetime.combine(target_day,datetime.min.time(),ROME).astimezone(UTC)
-            if min(rain_by_time)>midnight+timedelta(minutes=1) or len(rain_by_time)<(max(rain_by_time)-min(rain_by_time)).total_seconds()/60+1:
+            if duration!=60 or min(rain_by_time)>midnight+timedelta(minutes=1) or len(rain_by_time)<(max(rain_by_time)-min(rain_by_time)).total_seconds()/60+1:
                 rec["rain_partial_mm"]=rec["rain_today"]
                 rec["rain_today"]=None
                 rain_coverage="partial_or_unverified"
@@ -569,7 +569,7 @@ def portal_snapshot(previous, now):
         except OSError as exc:
             if attempt or getattr(exc,"code",500)<500: raise
             time.sleep(4)
-    result=aggregate(portal_records(payload,previous,now),now,portal=True)
+    result=aggregate(portal_records(payload,previous,now),now,require_complete_rain=True)
     result["source_endpoint"]=BASE+"/api/observations"
     print("DPCN portale",result["variable_counts"],result["generated_at"])
     return result
@@ -578,7 +578,7 @@ def portal_snapshot(previous, now):
 def select_dpcn(raw, now):
     previous=json.loads(OUT.read_text())
     try:
-        result=aggregate(raw,now)
+        result=aggregate(raw,now,require_complete_rain=True)
     except (RuntimeError,ValueError,TypeError,KeyError):
         print("::warning::Zero osservazioni DPCN utilizzabili nell'estrazione")
         result=None
@@ -588,8 +588,21 @@ def select_dpcn(raw, now):
             or now-parse_dt(result["generated_at"])>timedelta(minutes=45)):
         try:
             alt=portal_snapshot(previous,now)
-            if not result or parse_dt(alt["generated_at"])>=parse_dt(result["generated_at"]):
+            if not result:
                 result=alt
+            else:
+                # A partially restored export may contain only a subset of sites.
+                by_coord={(r["lat"],r["lon"]):r for r in result["stations"]}
+                for row in alt["stations"]:
+                    key=(row["lat"],row["lon"])
+                    if key not in by_coord or row["last"]>by_coord[key]["last"]:
+                        by_coord[key]=row
+                result["stations"]=list(by_coord.values())
+                result["station_count"]=len(by_coord)
+                result["generated_at"]=max(result["generated_at"],alt["generated_at"])
+                result["local_day"]=str(parse_dt(result["generated_at"]).astimezone(ROME).date())
+                for k,v in [("temperature","temp"),("humidity","rh"),("wind","wind"),("gust","gust"),("rain","rain")]:
+                    result["variable_counts"][k]=sum(bool(r["available"].get(v)) for r in by_coord.values())
         except Exception as exc:
             print("::warning::Recupero DPCN portale",type(exc).__name__,getattr(exc,"code",""))
     if not result: raise RuntimeError("DPCN assente")
@@ -655,4 +668,9 @@ def main():
                 print("ATTENZIONE: impossibile eliminare la richiesta temporanea:",exc,file=sys.stderr)
 
 if __name__=="__main__":
-    main()
+    try:
+        main()
+    except (OSError, RuntimeError, ValueError, zipfile.BadZipFile) as exc:
+        if not OUT.exists(): raise
+        print("::warning::Estrazione fallita, solo recupero DPCN",type(exc).__name__)
+        process_networks(b"",recover=True)
