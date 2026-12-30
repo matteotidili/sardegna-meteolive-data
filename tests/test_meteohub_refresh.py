@@ -154,6 +154,24 @@ class ArchiveTest(unittest.TestCase):
         self.assertEqual([json.loads(line)["network"] for line in M.unpack(buf.getvalue()).splitlines()],
                          ["mnw","dpcn-sardegna"])
 
+class PortalRecovery(unittest.TestCase):
+    def test_partial_day_and_station_identity(self):
+        stamp = when("2026-12-30T10:00:00Z")
+        old = {"stations":[dict(name="A",lat=39,lon=9,elev=17)]}
+        def item(code,lev,tr,val):
+            return dict(var=code,lev=lev,trange=tr,val=[dict(ref="2026-12-30T10:00:00",rel=1,val=val)])
+        entry=dict(stat=dict(lat=39,lon=9,net="dpcn-sardegna"),prod=[
+            item("B12101","103,2000,0,0","254,0,0",283.15),
+            item("B13011","1,0,0,0","1,0,60",0.2)])
+        payload=dict(descr={"B12101":{"unit":"K"},"B13011":{"unit":"KG/M**2"}},data=[entry,entry])
+        raw=M.portal_records(payload,old,stamp)
+        row=M.aggregate(raw,stamp,require_complete_rain=True)["stations"][0]
+        self.assertEqual((row["name"],row["temp"],row["rain_1m"]),("A",10,0.2))
+        self.assertIsNone(row["rain_today"])
+        self.assertEqual(row["observation_times"]["B12101"],"2026-12-30T10:00:00Z")
+        entry["stat"]["net"]="mnw"
+        self.assertFalse(M.portal_records(payload,old,stamp))
+
 if __name__=="__main__":
     unittest.main()
 
