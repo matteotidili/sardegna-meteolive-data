@@ -53,7 +53,7 @@ def num(value):
 
 
 def timestamp(row):
-    value = row.get("last") or row.get("observed_at") or row.get("timestamp")
+    value = (row.get("observation_times") or {}).get("B12101") or row.get("last") or row.get("observed_at") or row.get("timestamp")
     if not value:
         return None
     try:
