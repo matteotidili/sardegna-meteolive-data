@@ -68,7 +68,7 @@ def collect_samples():
             if not isinstance(s,dict):continue
             k=safe_station_key(net,s)
             v=s.get("rain_today")
-            t=from_iso(s.get("last"))
+            t=from_iso((s.get("observation_times") or {}).get("B13011") or s.get("last"))
             if not k or not valid_amount(v) or t is None:continue
             if t>NOW+dt.timedelta(minutes=5) or NOW-t>MAX_SOURCE_AGE:continue
             if t.astimezone(ROME).date()!=today:continue
