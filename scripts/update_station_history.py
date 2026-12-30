@@ -74,7 +74,14 @@ def collect(root, now):
             rain = None if avail.get("rain") is False else tenths(s.get("rain_today"), 0, 1000)
             if temp is None and rain is None:
                 continue
-            out.append((k, t, temp, rain))
+            times = s.get("observation_times") or {}
+            if net == "dpcn-sardegna" and times:
+                for code, a, b in (("B12101", temp, None), ("B13011", None, rain)):
+                    stamp = from_iso(times.get(code))
+                    if (a is not None or b is not None) and stamp and -dt.timedelta(minutes=5) <= now-stamp <= MAX_SOURCE_AGE:
+                        out.append((k, stamp, a, b))
+            else:
+                out.append((k, t, temp, rain))
     return sorted(out, key=lambda sample: sample[1])
 
 
