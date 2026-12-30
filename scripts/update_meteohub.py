@@ -226,7 +226,7 @@ def is_instantaneous(timerange):
         return False
 
 
-def aggregate(raw, now=None):
+def aggregate(raw, now=None, *, portal=False):
     now=now or datetime.now(UTC)
     text=unpack(raw).decode("utf-8",errors="replace")
     rows=[]; max_dt=None
@@ -373,6 +373,14 @@ def aggregate(raw, now=None):
             if hourly:
                 rain_coverage="hourly_intervals_partial_midnight_boundary"
         rec["rain_today"]=round(sum(rain_by_time.values()),1) if rain_by_time else None
+        if portal:
+            rec["observed_at"]={code:max(t[0] for t in values).isoformat().replace("+00:00","Z") for code,values in s.items() if values}
+        if portal and rain_by_time and duration==60:
+            midnight=datetime.combine(target_day,datetime.min.time(),ROME).astimezone(UTC)
+            if min(rain_by_time)>midnight+timedelta(minutes=1) or len(rain_by_time)<(max(rain_by_time)-min(rain_by_time)).total_seconds()/60+1:
+                rec["rain_partial_mm"]=rec["rain_today"]
+                rec["rain_today"]=None
+                rain_coverage="partial_or_unverified"
         latest_rain=max(rain_rows,key=lambda entry:entry[0]) if rain_rows else None
         rec["rain_1m"]=round(latest_rain[1],2) if latest_rain and latest_rain[2]==60 else None
         rec["rain_rate"]=round(latest_rain[1]*(3600/latest_rain[2]),1) if latest_rain else None
@@ -454,6 +462,9 @@ def preserve_missing_stations(result):
         local_day = result.get("local_day")
         for row in result["stations"]:
             old = previous_by_id.get(identifier(row))
+            if old and old.get("last") and row.get("last") and parse_dt(old["last"])>parse_dt(row["last"]):
+                row.update(old)
+                continue
             if not old or old.get("extrema_day") != local_day:
                 continue
             old_min, old_max = old.get("tmin"), old.get("tmax")
@@ -484,7 +495,7 @@ def preserve_missing_stations(result):
             except (TypeError, ValueError): old_rain = None
             try: new_rain = float(new_rain) if new_rain is not None else None
             except (TypeError, ValueError): new_rain = None
-            if old_rain is not None:
+            if old_rain is not None and row.get("rain_partial_mm") is None:
                 row["rain_today"] = max(old_rain, new_rain) if new_rain is not None else old_rain
                 row["rain_source"] = "meteohub_interval_sum+retained_same_day"
                 row["rain_coverage"] = "partial_or_unverified"
@@ -509,7 +520,87 @@ def preserve_missing_stations(result):
     return result
 
 
-def process_networks(raw):
+def portal_records(payload, previous, now):
+    """Adapt the public map's reliable CC BY observations to the BUFR reader."""
+    units={V_TEMP:"K", V_RH:"%", V_WSPD:"M/S", V_WDIR:"DEGREE TRUE",
+           V_GUST:"M/S", V_RAIN:"KG/M**2"}
+    catalog={(round(s["lat"],5),round(s["lon"],5)):s for s in previous["stations"]}
+    records=[]
+    seen=set()
+    for entry in payload["data"]:
+        meta=entry["stat"]
+        if meta.get("net")!="dpcn-sardegna": continue
+        key=(round(meta["lat"],5),round(meta["lon"],5))
+        old=catalog.get(key)
+        if not old: continue
+        fields={k:{"v":v} for k,v in zip(("B01019","B05001","B06001","B07030"),
+                (old["name"],old["lat"],old["lon"],old.get("elev")))}
+        for product in entry["prod"]:
+            code=product["var"]
+            if code not in units or payload["descr"].get(code,{}).get("unit")!=units[code]: continue
+            level=product.get("lev","")
+            expected="1,0,0,0" if code==V_RAIN else ("103,2000,0,0" if code in (V_TEMP,V_RH) else "103,10000,0,0")
+            tr=product.get("trange","")
+            if level!=expected or tr not in ("254,0,0","1,0,60","1,0,3600","2,0,3600"): continue
+            for sample in product["val"]:
+                if sample.get("rel")!=1 or sample.get("val") is None: continue
+                stamp=parse_dt(sample["ref"])
+                if stamp.tzinfo is None: stamp=stamp.replace(tzinfo=UTC)
+                stamp=stamp.astimezone(UTC)
+                ident=(key,code,tr,stamp)
+                if stamp>now+timedelta(minutes=5) or ident in seen or not math.isfinite(float(sample["val"])): continue
+                seen.add(ident)
+                records.append(json.dumps({"network":"dpcn-sardegna","date":stamp.isoformat(),
+                    "data":[{"vars":fields},{"level":list(map(int,level.split(","))),
+                    "timerange":list(map(int,tr.split(","))),"vars":{code:{"v":sample["val"]}}}]}))
+    return "\n".join(records).encode()
+
+
+def portal_snapshot(previous, now):
+    start=now.astimezone(ROME).replace(hour=0,minute=0,second=0,microsecond=0).astimezone(UTC)
+    if now-start<timedelta(hours=3): start-=timedelta(hours=3)
+    q=(f"reftime: >={start:%Y-%m-%d %H:%M},<={now:%Y-%m-%d %H:%M};product:"
+       +" or ".join(sorted(DESIRED))+";license:CCBY_COMPLIANT;network:dpcn-sardegna")
+    path="/api/observations?"+urllib.parse.urlencode({"q":q,"reliabilityCheck":"true"})
+    for attempt in range(2):
+        try:
+            payload=api("GET",path,timeout=45)
+            break
+        except OSError as exc:
+            if attempt or getattr(exc,"code",500)<500: raise
+            time.sleep(4)
+    result=aggregate(portal_records(payload,previous,now),now,portal=True)
+    result["source_endpoint"]=BASE+"/api/observations"
+    print("DPCN portale",result["variable_counts"],result["generated_at"])
+    return result
+
+
+def select_dpcn(raw, now):
+    previous=json.loads(OUT.read_text())
+    try:
+        result=aggregate(raw,now)
+    except (RuntimeError,ValueError,TypeError,KeyError):
+        print("::warning::Zero osservazioni DPCN utilizzabili nell'estrazione")
+        result=None
+    baseline=parse_dt(previous["generated_at"])
+    if (not result or result["variable_counts"]["temperature"]<0.9*len(previous["stations"])
+            or parse_dt(result["generated_at"])<=baseline
+            or now-parse_dt(result["generated_at"])>timedelta(minutes=45)):
+        try:
+            alt=portal_snapshot(previous,now)
+            if not result or parse_dt(alt["generated_at"])>=parse_dt(result["generated_at"]):
+                result=alt
+        except Exception as exc:
+            print("::warning::Recupero DPCN portale",type(exc).__name__,getattr(exc,"code",""))
+    if not result: raise RuntimeError("DPCN assente")
+    if parse_dt(result["generated_at"])<=baseline:
+        print("::warning::DPCN non avanza rispetto a",previous["generated_at"])
+    if result["station_count"]<len(previous["stations"])*0.9:
+        print("::warning::Copertura DPCN parziale",result["station_count"])
+    return result
+
+
+def process_networks(raw, recover=False):
     from update_meteonetwork_hub import aggregate as aggregate_mnw, preserve_previous as preserve_mnw
     checked=datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00","Z")
     counts=defaultdict(int)
@@ -527,7 +618,7 @@ def process_networks(raw):
         ("DPCN",OUT,aggregate,preserve_missing_stations,60),
         ("MNW",Path("data/meteonetwork.json"),aggregate_mnw,preserve_mnw,5)):
         try:
-            result=preserve(parser(raw))
+            result=preserve(select_dpcn(raw,datetime.now(UTC)) if recover and name=="DPCN" and OUT.exists() else parser(raw))
             if len(result["stations"]) < minimum:
                 raise ValueError("copertura insufficiente")
         except (RuntimeError, ValueError, TypeError, KeyError) as exc:
@@ -551,7 +642,7 @@ def main():
         print("Download:",filename)
         raw=api("GET","/api/data/"+urllib.parse.quote(str(filename),safe=""),token,timeout=240,parse_json=False)
         if not isinstance(raw,(bytes,bytearray)): raw=json.dumps(raw).encode("utf-8")
-        process_networks(bytes(raw))
+        process_networks(bytes(raw),recover=True)
     finally:
         # Eseguito anche su FAILURE, ERROR, timeout o download non riuscito.
         # Il server può comunque inviare l'email prima della cancellazione:
