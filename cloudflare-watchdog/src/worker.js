@@ -36,8 +36,16 @@ export async function ensureMonitorRun(env, nowMs = Date.now(), fetchImpl = fetc
   const runs = await github(env,
     '/actions/workflows/' + MONITOR_WORKFLOW + '/runs?branch=main&per_page=30', fetchImpl);
   if (!Array.isArray(runs?.workflow_runs)) throw new Error('Invalid workflow response');
-  // Never replace a pending run in GitHub's concurrency group, regardless of age.
-  const recent = runs.workflow_runs.find(run => run.status !== 'completed')
+  // GitHub may retain jobless queued records after newer monitors finish.
+  // Never cancel a run. Only disregard a superseded, untouched queue entry.
+  const recent = runs.workflow_runs.find(run => {
+    if (run.status === 'completed') return false;
+    if (run.status !== 'queued' || !run.id || !Number.isFinite(Date.parse(run.updated_at))
+        || minutesOld(run.updated_at, nowMs) < 60) return true;
+    const newer = runs.workflow_runs.filter(other => other.status === 'completed'
+      && other.conclusion === 'success' && Date.parse(other.created_at) > Date.parse(run.updated_at));
+    return newer.length < 2;
+  })
     ?? runs.workflow_runs.find(run => minutesOld(run.created_at, nowMs) < RECENT_COMPLETION_MINUTES);
   if (recent) {
     const outcome = recent.status === 'completed' ? 'monitor_recent' : 'monitor_pending';
