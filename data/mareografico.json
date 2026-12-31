@@ -1,8 +1,8 @@
 {
   "source": "Rete Mareografica Nazionale · ISPRA",
   "license": "CC BY 4.0",
-  "generated_at": "2026-12-31T10:50:50Z",
-  "feed_url": "https://www.mareografico.it/FILE/TEMP/_jS1_202612311040.map",
+  "generated_at": "2026-12-31T11:05:41Z",
+  "feed_url": "https://www.mareografico.it/FILE/TEMP/_jS1_202612311050.map",
   "station_count": 5,
   "stations": [
     {
@@ -11,21 +11,21 @@
       "lat": 39.941542,
       "lon": 9.705,
       "elev": null,
-      "last": "2026-12-31T10:40:00Z",
-      "snapshot_at": "2026-12-31T10:40:00Z",
-      "temp": 17.5,
+      "last": "2026-12-31T10:50:00Z",
+      "snapshot_at": "2026-12-31T10:50:00Z",
+      "temp": 17.8,
       "rh": null,
       "pressure_hpa": 1012.0,
-      "wind_kmh": 14.04,
-      "wind_dir": 222.0,
+      "wind_kmh": 21.240000000000002,
+      "wind_dir": 223.0,
       "gust_kmh": null,
-      "sea_level_m": 0.238,
+      "sea_level_m": 0.233,
       "water_temp_c": 15.1,
       "solar_wm2": null,
       "precip_mm": 8.0,
       "marine_forecast": {
         "source": "Open-Meteo Marine API · Best Match",
-        "generated_at": "2026-12-31T10:50:50Z",
+        "generated_at": "2026-12-31T11:05:41Z",
         "valid_time": "2026-12-31T11:00:00Z",
         "wave_height_m": 0.6,
         "wave_direction_deg": 160.0,
@@ -2684,6 +2684,17 @@
           "sea_level_m": 0.238,
           "solar_wm2": null,
           "precip_mm": 8.0
+        },
+        {
+          "t": 1798714200000,
+          "water_temp_c": 15.1,
+          "temp": 17.8,
+          "pressure_hpa": 1012.0,
+          "wind_kmh": 21.240000000000002,
+          "wind_dir": 223.0,
+          "sea_level_m": 0.233,
+          "solar_wm2": null,
+          "precip_mm": 8.0
         }
       ]
     },
@@ -2693,21 +2704,21 @@
       "lat": 39.21019,
       "lon": 9.114254,
       "elev": null,
-      "last": "2026-12-31T10:40:00Z",
-      "snapshot_at": "2026-12-31T10:40:00Z",
+      "last": "2026-12-31T10:50:00Z",
+      "snapshot_at": "2026-12-31T10:50:00Z",
       "temp": 17.0,
       "rh": null,
-      "pressure_hpa": 1014.7,
-      "wind_kmh": 2.16,
-      "wind_dir": 141.0,
+      "pressure_hpa": 1014.5,
+      "wind_kmh": 5.04,
+      "wind_dir": 157.0,
       "gust_kmh": null,
-      "sea_level_m": 0.25,
+      "sea_level_m": 0.252,
       "water_temp_c": 16.0,
       "solar_wm2": null,
       "precip_mm": 16.0,
       "marine_forecast": {
         "source": "Open-Meteo Marine API · Best Match",
-        "generated_at": "2026-12-31T10:50:51Z",
+        "generated_at": "2026-12-31T11:05:42Z",
         "valid_time": "2026-12-31T11:00:00Z",
         "wave_height_m": 0.28,
         "wave_direction_deg": 158.0,
@@ -5366,6 +5377,17 @@
           "sea_level_m": 0.25,
           "solar_wm2": null,
           "precip_mm": 16.0
+        },
+        {
+          "t": 1798714200000,
+          "water_temp_c": 16.0,
+          "temp": 17.0,
+          "pressure_hpa": 1014.5,
+          "wind_kmh": 5.04,
+          "wind_dir": 157.0,
+          "sea_level_m": 0.252,
+          "solar_wm2": null,
+          "precip_mm": 16.0
         }
       ]
     },
@@ -5375,21 +5397,21 @@
       "lat": 39.1479682922363,
       "lon": 8.30945301055908,
       "elev": null,
-      "last": "2026-12-31T10:40:00Z",
-      "snapshot_at": "2026-12-31T10:40:00Z",
-      "temp": 16.9,
+      "last": "2026-12-31T10:50:00Z",
+      "snapshot_at": "2026-12-31T10:50:00Z",
+      "temp": 17.2,
       "rh": null,
-      "pressure_hpa": 1015.3,
-      "wind_kmh": 14.4,
-      "wind_dir": 221.0,
+      "pressure_hpa": 1015.0,
+      "wind_kmh": 12.6,
+      "wind_dir": 216.0,
       "gust_kmh": null,
-      "sea_level_m": 0.292,
+      "sea_level_m": 0.302,
       "water_temp_c": 14.5,
       "solar_wm2": null,
       "precip_mm": 50.0,
       "marine_forecast": {
         "source": "Open-Meteo Marine API · Best Match",
-        "generated_at": "2026-12-31T10:50:51Z",
+        "generated_at": "2026-12-31T11:05:43Z",
         "valid_time": "2026-12-31T11:00:00Z",
         "wave_height_m": 0.96,
         "wave_direction_deg": 263.0,
@@ -8048,6 +8070,17 @@
           "sea_level_m": 0.292,
           "solar_wm2": null,
           "precip_mm": 50.0
+        },
+        {
+          "t": 1798714200000,
+          "water_temp_c": 14.5,
+          "temp": 17.2,
+          "pressure_hpa": 1015.0,
+          "wind_kmh": 12.6,
+          "wind_dir": 216.0,
+          "sea_level_m": 0.302,
+          "solar_wm2": null,
+          "precip_mm": 50.0
         }
       ]
     },
@@ -8057,21 +8090,21 @@
       "lat": 40.8422050476074,
       "lon": 8.4039134979248,
       "elev": null,
-      "last": "2026-12-31T10:40:00Z",
-      "snapshot_at": "2026-12-31T10:40:00Z",
-      "temp": 16.5,
+      "last": "2026-12-31T10:50:00Z",
+      "snapshot_at": "2026-12-31T10:50:00Z",
+      "temp": null,
       "rh": null,
-      "pressure_hpa": 1013.1,
-      "wind_kmh": 22.32,
-      "wind_dir": 240.0,
+      "pressure_hpa": null,
+      "wind_kmh": null,
+      "wind_dir": null,
       "gust_kmh": null,
-      "sea_level_m": 0.411,
-      "water_temp_c": 15.3,
+      "sea_level_m": 0.422,
+      "water_temp_c": null,
       "solar_wm2": null,
-      "precip_mm": 27.0,
+      "precip_mm": null,
       "marine_forecast": {
         "source": "Open-Meteo Marine API · Best Match",
-        "generated_at": "2026-12-31T10:50:51Z",
+        "generated_at": "2026-12-31T11:05:43Z",
         "valid_time": "2026-12-31T11:00:00Z",
         "wave_height_m": 1.0,
         "wave_direction_deg": 262.0,
@@ -8093,10 +8126,10 @@
         "wave_height_max_day": "2026-12-31"
       },
       "available": {
-        "temp": true,
+        "temp": false,
         "rh": false,
-        "wind": true,
-        "wind_dir": true,
+        "wind": false,
+        "wind_dir": false,
         "gust": false,
         "rain": false
       },
@@ -10730,6 +10763,17 @@
           "sea_level_m": 0.411,
           "solar_wm2": null,
           "precip_mm": 27.0
+        },
+        {
+          "t": 1798714200000,
+          "water_temp_c": null,
+          "temp": null,
+          "pressure_hpa": null,
+          "wind_kmh": null,
+          "wind_dir": null,
+          "sea_level_m": 0.422,
+          "solar_wm2": null,
+          "precip_mm": null
         }
       ]
     },
@@ -10740,8 +10784,8 @@
       "lat": 38.927562,
       "lon": 8.719502,
       "elev": 0,
-      "last": "2026-12-31T10:50:45Z",
-      "snapshot_at": "2026-12-31T10:50:45Z",
+      "last": "2026-12-31T11:05:30Z",
+      "snapshot_at": "2026-12-31T11:05:30Z",
       "temp": null,
       "rh": null,
       "pressure_hpa": null,
@@ -10755,41 +10799,11 @@
       "tad": {
         "rms_30_m": 0.013,
         "alert": 0.0,
-        "alert_signal_m": 0.017,
-        "forecast_30_m": 0.063,
-        "forecast_300_m": 0.046
+        "alert_signal_m": 0.009,
+        "forecast_30_m": 0.071,
+        "forecast_300_m": 0.062
       },
       "history": [
-        {
-          "t": 1798109685000,
-          "sea_level_m": 0.019,
-          "water_temp_c": 16.4,
-          "rms_30_m": 0.018,
-          "alert": 0.0,
-          "alert_signal_m": 0.036,
-          "forecast_30_m": 0.012,
-          "forecast_300_m": 0.048
-        },
-        {
-          "t": 1798109880000,
-          "sea_level_m": 0.055,
-          "water_temp_c": 16.4,
-          "rms_30_m": 0.018,
-          "alert": 0.0,
-          "alert_signal_m": 0.003,
-          "forecast_30_m": 0.038,
-          "forecast_300_m": 0.035
-        },
-        {
-          "t": 1798110240000,
-          "sea_level_m": 0.064,
-          "water_temp_c": 16.4,
-          "rms_30_m": 0.018,
-          "alert": 0.0,
-          "alert_signal_m": 0.034,
-          "forecast_30_m": 0.062,
-          "forecast_300_m": 0.029
-        },
         {
           "t": 1798110555000,
           "sea_level_m": 0.018,
@@ -30921,14 +30935,44 @@
           "forecast_300_m": 0.045
         },
         {
-          "t": 1798714245000,
+          "t": 1798714485000,
+          "sea_level_m": 0.049,
+          "water_temp_c": 15.9,
+          "rms_30_m": 0.012,
+          "alert": 0.0,
+          "alert_signal_m": 0.003,
+          "forecast_30_m": 0.057,
+          "forecast_300_m": 0.054
+        },
+        {
+          "t": 1798714785000,
+          "sea_level_m": 0.052,
+          "water_temp_c": 15.9,
+          "rms_30_m": 0.013,
+          "alert": 0.0,
+          "alert_signal_m": 0.009,
+          "forecast_30_m": 0.064,
+          "forecast_300_m": 0.055
+        },
+        {
+          "t": 1798715085000,
+          "sea_level_m": 0.067,
+          "water_temp_c": 15.9,
+          "rms_30_m": 0.013,
+          "alert": 0.0,
+          "alert_signal_m": 0.004,
+          "forecast_30_m": 0.064,
+          "forecast_300_m": 0.06
+        },
+        {
+          "t": 1798715130000,
           "sea_level_m": 0.064,
           "water_temp_c": 15.9,
           "rms_30_m": 0.013,
           "alert": 0.0,
-          "alert_signal_m": 0.017,
-          "forecast_30_m": 0.063,
-          "forecast_300_m": 0.046
+          "alert_signal_m": 0.009,
+          "forecast_30_m": 0.071,
+          "forecast_300_m": 0.062
         }
       ],
       "available": {
