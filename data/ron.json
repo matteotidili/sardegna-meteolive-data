@@ -1,7 +1,7 @@
 {
   "source": "Rete Ondametrica Nazionale · ISPRA",
   "license": "CC BY 4.0",
-  "generated_at": "2027-01-01T22:00:55Z",
+  "generated_at": "2027-01-01T22:15:37Z",
   "feed_url": "https://www.mareografico.it/FILE/TEMP/_jS4_202701012130.map",
   "station_count": 3,
   "stations": [
@@ -24,7 +24,7 @@
       "precip_mm": 53.87,
       "marine_forecast": {
         "source": "Open-Meteo Marine API · Best Match",
-        "generated_at": "2027-01-01T22:00:56Z",
+        "generated_at": "2027-01-01T22:15:38Z",
         "valid_time": "2027-01-01T22:00:00Z",
         "wave_height_m": 2.36,
         "wave_direction_deg": 259.0,
@@ -3993,7 +3993,7 @@
       "precip_mm": 0.18,
       "marine_forecast": {
         "source": "Open-Meteo Marine API · Best Match",
-        "generated_at": "2027-01-01T22:00:56Z",
+        "generated_at": "2027-01-01T22:15:38Z",
         "valid_time": "2027-01-01T22:00:00Z",
         "wave_height_m": 0.56,
         "wave_direction_deg": 212.0,
@@ -7962,7 +7962,7 @@
       "precip_mm": 14.47,
       "marine_forecast": {
         "source": "Open-Meteo Marine API · Best Match",
-        "generated_at": "2027-01-01T22:00:57Z",
+        "generated_at": "2027-01-01T22:15:39Z",
         "valid_time": "2027-01-01T22:00:00Z",
         "wave_height_m": 1.02,
         "wave_direction_deg": 236.0,
