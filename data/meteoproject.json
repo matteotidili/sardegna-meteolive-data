@@ -1,6 +1,6 @@
 {
   "source": "MeteoProject · Liceo Euclide",
-  "generated_at": "2027-01-01T13:30:11.146561+00:00",
+  "generated_at": "2027-01-01T13:35:58.649173+00:00",
   "stations": [
     {
       "station_id": "cagliari-euclide",
@@ -8,15 +8,15 @@
       "lat": 39.252,
       "lon": 9.111,
       "elev": 20,
-      "last": "2027-01-01T13:29:00+00:00",
+      "last": "2027-01-01T13:35:00+00:00",
       "source_url": "https://www.meteoproject.it/ftp/stazioni/cagliari/index-vuoto.php",
-      "temp": 16.3,
-      "rh": 55.0,
+      "temp": 16.4,
+      "rh": 54.0,
       "wind_kmh": 0.0,
-      "wind_dir": 0.0,
+      "wind_dir": 225.0,
       "rain_today": 0.0,
       "rain_rate": 0.0,
-      "pressure_hpa": 1015.0,
+      "pressure_hpa": 1014.9,
       "tmax": 11.5,
       "tmin": 9.3,
       "gust_kmh": 14.5,
